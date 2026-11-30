@@ -39,6 +39,7 @@ PRODUCT_TYPE_PRICES = {
 
 # Cache + controle de concorrência local para evitar rajadas de DNS/TLS no dev server
 IMAGE_CACHE_MAX = 96
+MAX_IMAGE_BYTES = 10 * 1024 * 1024
 _image_cache: "OrderedDict[str, tuple[str, bytes]]" = OrderedDict()
 _image_cache_lock = threading.Lock()
 _url_locks: "dict[str, threading.Lock]" = {}
@@ -67,7 +68,9 @@ def _fetch_upstream_bytes(url: str, headers: dict, retries: int = 2) -> tuple[st
                 req = urllib.request.Request(url, headers=headers)
                 with urllib.request.urlopen(req, timeout=10) as response:
                     content_type = response.headers.get("Content-Type", "application/octet-stream")
-                    content = response.read()
+                    content = response.read(MAX_IMAGE_BYTES + 1)
+                    if len(content) > MAX_IMAGE_BYTES:
+                        raise ValueError("Payload too large")
                     return content_type, content
         except Exception as err:
             last_err = err
@@ -178,6 +181,11 @@ class ThreadingHTTPServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
 
 
 class StoreRequestHandler(http.server.SimpleHTTPRequestHandler):
+    def end_headers(self):
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "strict-origin-when-cross-origin")
+        super().end_headers()
+
     def _safe_write(self, data: bytes):
         try:
             self.wfile.write(data)
@@ -279,10 +287,18 @@ class StoreRequestHandler(http.server.SimpleHTTPRequestHandler):
                         },
                         retries=2,
                     )
-                    if not content_type or content_type == "application/octet-stream":
-                        content_type = "image/jpeg"
-                except Exception as err:
-                    self.send_json(502, {"error": f"Failed to fetch image: {err}"}, send_body=not is_head)
+                    raw_type = (content_type or "image/jpeg").split(";")[0].strip().lower()
+                    if raw_type == "application/octet-stream":
+                        raw_type = "image/jpeg"
+                    if not raw_type.startswith("image/") or raw_type == "image/svg+xml":
+                        self.send_json(415, {"error": "Unsupported media type"}, send_body=not is_head)
+                        return
+                    content_type = raw_type
+                except ValueError:
+                    self.send_json(413, {"error": "Image too large"}, send_body=not is_head)
+                    return
+                except Exception:
+                    self.send_json(502, {"error": "Failed to fetch image"}, send_body=not is_head)
                     return
 
                 with _image_cache_lock:
@@ -326,7 +342,7 @@ class StoreRequestHandler(http.server.SimpleHTTPRequestHandler):
                 self.send_json(200, items, send_body=not is_head)
                 return
             except Exception as err:
-                self.send_json(502, {"error": f"Failed to fetch Yupoo catalog: {err}"}, send_body=not is_head)
+                self.send_json(502, {"error": "Failed to fetch Yupoo catalog"}, send_body=not is_head)
                 return
 
         if is_head:

@@ -20,6 +20,7 @@ const PRODUCT_TYPE_PRICES = {
 function decodeHtmlEntities(str) {
   if (!str) return '';
   return str
+    .replace(/<[^>]+>/g, '')
     .replace(/&amp;/g, '&')
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
@@ -134,6 +135,11 @@ export default async function handler(req, res) {
     return res.status(204).end();
   }
 
+  if (req.method !== 'GET') {
+    res.setHeader('Allow', 'GET, OPTIONS');
+    return res.status(405).json({ error: 'Method Not Allowed' });
+  }
+
   let pageParam = req.query?.page;
   if (Array.isArray(pageParam)) pageParam = pageParam[0];
   if (!pageParam && req.url) {
@@ -158,7 +164,7 @@ export default async function handler(req, res) {
     });
 
     if (!response.ok) {
-      return res.status(response.status).json({ error: `Yupoo returned ${response.status}` });
+      return res.status(response.status).json({ error: `Upstream returned ${response.status}` });
     }
 
     const html = await response.text();
@@ -168,7 +174,7 @@ export default async function handler(req, res) {
     res.setHeader('Cache-Control', 'public, max-age=1800, s-maxage=3600, stale-while-revalidate=86400');
     res.setHeader('Access-Control-Allow-Origin', '*');
     return res.status(200).json(products);
-  } catch (error) {
-    return res.status(502).json({ error: 'Failed to fetch Yupoo catalog', details: error.message });
+  } catch {
+    return res.status(502).json({ error: 'Failed to fetch Yupoo catalog' });
   }
 }

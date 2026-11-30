@@ -1,0 +1,4346 @@
+===== vercel.json =====
+{
+  "version": 2,
+  "rewrites": [
+    {
+      "source": "/proxy-img",
+      "destination": "/api/proxy-img"
+    },
+    {
+      "source": "/yupoo-products",
+      "destination": "/api/yupoo"
+    }
+  ],
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        },
+        {
+          "key": "X-Frame-Options",
+          "value": "DENY"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "strict-origin-when-cross-origin"
+        }
+      ]
+    },
+    {
+      "source": "/products.json",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=3600, s-maxage=86400"
+        }
+      ]
+    }
+  ]
+}
+
+
+===== package.json =====
+{
+  "name": "loja-tete",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Loja online com catálogo Yupoo, seleção de Modelo, Tamanho, Quantidade e Pedidos via WhatsApp",
+  "main": "index.html",
+  "scripts": {
+    "start": "python3 server.py",
+    "test": "npx playwright test --project=chromium --project=firefox --reporter=list",
+    "test:all": "npx playwright test --reporter=list"
+  },
+  "keywords": [
+    "loja",
+    "whatsapp",
+    "yupoo",
+    "ecommerce"
+  ],
+  "author": "",
+  "license": "MIT",
+  "devDependencies": {
+    "@playwright/test": "^1.44.1",
+    "playwright": "^1.44.1"
+  }
+}
+
+
+===== api/yupoo.js =====
+const YUPOO_BASE_URL = 'https://wanfing.x.yupoo.com';
+const CATEGORY_URL = `${YUPOO_BASE_URL}/categories/3852491`;
+
+const PRODUCT_TYPE_PRICES = {
+  fan: 8.00,
+  player: 10.00,
+  fan_long_sleeve: 11.00,
+  long_sleeve: 13.00,
+  retro_long_sleeve: 17.00,
+  retro: 12.00,
+  shorts: 8.00,
+  training_kit: 22.00,
+  tracksuit_full_zip: 40.00,
+  tracksuit_zip: 39.00,
+  kids: 10.00,
+  kids_retro: 14.00,
+  nba: 18.00
+};
+
+function decodeHtmlEntities(str) {
+  if (!str) return '';
+  return str
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&#x3D;/gi, '=')
+    .replace(/&ndash;/g, '–')
+    .replace(/&mdash;/g, '—')
+    .replace(/&#(\d+);/g, (_, num) => String.fromCharCode(Number(num)))
+    .trim();
+}
+
+function inferItemType(title) {
+  const lower = title.toLowerCase();
+  const isRetro = lower.includes('retro');
+  const isLongSleeve = lower.includes('long sleeve') || lower.includes('manga longa');
+  const isKids = lower.includes('kids') || lower.includes('kid') || lower.includes('children');
+
+  if (lower.includes('nba')) return 'nba';
+  if (lower.includes('full zip') && (lower.includes('tracksuit') || lower.includes('suit'))) return 'tracksuit_full_zip';
+  if (lower.includes('tracksuit') || (lower.includes('zip') && lower.includes('jacket'))) return 'tracksuit_zip';
+  if (lower.includes('training')) return 'training_kit';
+  if (lower.includes('shorts') && !lower.includes('kit')) return 'shorts';
+  if (isKids && isRetro) return 'kids_retro';
+  if (isKids) return 'kids';
+  if (isRetro && isLongSleeve) return 'retro_long_sleeve';
+  if (lower.includes('fan') && isLongSleeve) return 'fan_long_sleeve';
+  if (isLongSleeve) return 'long_sleeve';
+  if (isRetro) return 'retro';
+  if (lower.includes('player')) return 'player';
+  return 'fan';
+}
+
+function extractModelAndSizes(title) {
+  const sizeMatch = title.match(/\b((?:Kids?\s*)?(?:S|XS|M|L|XL|XXL|XXXL|XXXXL|\d{2})[-–](?:S|M|L|XL|XXL|XXXL|XXXXL|X{2,5}L|\d{2}))\b/i);
+  const sizeRange = sizeMatch ? sizeMatch[1] : 'S-XXL';
+  const model = sizeMatch ? title.replace(sizeMatch[0], '').replace(/\s{2,}/g, ' ').trim() : title;
+  return { model: model || title, sizeRange };
+}
+
+function parseYupooCategoryHtml(html) {
+  const items = [];
+  const seenIds = new Set();
+  const blockRegex = /<div\s+class="categories__children">([\s\S]*?)<\/div>\s*(?=<div\s+class="categories__children">|<\/div>)/g;
+  const fallbackRegex = /<a[^>]*class="album__main"[^>]*href="([^"]+)"[^>]*>[\s\S]*?<\/a>[\s\S]*?<div[^>]*class="[^"]*album__title[^"]*"[^>]*>([\s\S]*?)<\/div>/g;
+
+  const parseAnchor = (chunk, titleHint) => {
+    const hrefMatch = chunk.match(/href="([^"]+)"/);
+    const titleAttrMatch = chunk.match(/title="([^"]*)"/);
+    const imgMatch = chunk.match(/<img[^>]+(?:data-origin-src|data-src|src)="([^"]+)"/i);
+
+    if (!hrefMatch) return null;
+    const rawHref = decodeHtmlEntities(hrefMatch[1]);
+    const yupooUrl = rawHref.startsWith('http') ? rawHref : `${YUPOO_BASE_URL}${rawHref}`;
+
+    const rawTitle = decodeHtmlEntities(titleHint || (titleAttrMatch ? titleAttrMatch[1] : ''));
+    if (!rawTitle || rawTitle === '.' || rawTitle === '..') return null;
+
+    let imageUrl = imgMatch ? decodeHtmlEntities(imgMatch[1]) : '';
+    if (imageUrl.startsWith('//')) imageUrl = `https:${imageUrl}`;
+    if (!imageUrl) return null;
+
+    const albumIdMatch = rawHref.match(/\/albums\/(\d+)/);
+    const safeFallback = rawTitle.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 40) || 'item';
+    const albumId = albumIdMatch ? albumIdMatch[1] : safeFallback;
+    const itemId = `yp_${albumId}`;
+    if (seenIds.has(itemId)) return null;
+    seenIds.add(itemId);
+
+    const itemType = inferItemType(rawTitle);
+    const priceUsd = PRODUCT_TYPE_PRICES[itemType] || 8.00;
+    const { model, sizeRange } = extractModelAndSizes(rawTitle);
+
+    return {
+      id: itemId,
+      title: rawTitle,
+      model,
+      size_range: sizeRange,
+      sizes: ['P (S)', 'M (M)', 'G (L)', 'GG (XL)', '2XL (XG)', '3XL', '4XL'],
+      price: priceUsd,
+      price_usd: priceUsd,
+      image: imageUrl,
+      yupoo_url: yupooUrl,
+      category: 'Futebol & Esportes',
+      item_type: itemType,
+      source: 'yupoo-live'
+    };
+  };
+
+  let match;
+  while ((match = blockRegex.exec(html)) !== null) {
+    const block = match[1];
+    const titleDiv = block.match(/<div[^>]*class="[^"]*album__title[^"]*"[^>]*>([\s\S]*?)<\/div>/);
+    const item = parseAnchor(block, titleDiv ? titleDiv[1] : '');
+    if (item) items.push(item);
+  }
+
+  if (items.length === 0) {
+    while ((match = fallbackRegex.exec(html)) !== null) {
+      const item = parseAnchor(match[0], match[2]);
+      if (item) items.push(item);
+    }
+  }
+
+  return items;
+}
+
+export default async function handler(req, res) {
+  if (req.method === 'OPTIONS') {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
+    return res.status(204).end();
+  }
+
+  let pageParam = req.query?.page;
+  if (Array.isArray(pageParam)) pageParam = pageParam[0];
+  if (!pageParam && req.url) {
+    try {
+      pageParam = new URL(req.url, 'http://localhost').searchParams.get('page');
+    } catch {
+      pageParam = '1';
+    }
+  }
+
+  const pageNum = Math.max(1, Math.min(5, parseInt(pageParam || '1', 10) || 1));
+  const targetUrl = pageNum > 1 ? `${CATEGORY_URL}?page=${pageNum}` : CATEGORY_URL;
+
+  try {
+    const response = await fetch(targetUrl, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        'Accept-Language': 'pt-BR,pt;q=0.9,en;q=0.8'
+      },
+      signal: AbortSignal.timeout(10000)
+    });
+
+    if (!response.ok) {
+      return res.status(response.status).json({ error: `Yupoo returned ${response.status}` });
+    }
+
+    const html = await response.text();
+    const products = parseYupooCategoryHtml(html);
+
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=1800, s-maxage=3600, stale-while-revalidate=86400');
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    return res.status(200).json(products);
+  } catch (error) {
+    return res.status(502).json({ error: 'Failed to fetch Yupoo catalog', details: error.message });
+  }
+}
+
+
+===== api/proxy-img.js =====
+export default async function handler(req, res) {
+  if (req.method === 'OPTIONS') {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
+    return res.status(204).end();
+  }
+
+  let url = req.query?.url;
+  if (Array.isArray(url)) url = url[0];
+
+  if (!url && req.url) {
+    try {
+      const parsed = new URL(req.url, 'http://localhost');
+      url = parsed.searchParams.get('url');
+    } catch {
+      // handled below
+    }
+  }
+
+  if (!url || typeof url !== 'string') {
+    return res.status(400).json({ error: "Missing 'url' query parameter" });
+  }
+
+  // Allow only HTTP(S) images from approved Yupoo domains
+  let urlObj;
+  try {
+    urlObj = new URL(url);
+  } catch {
+    return res.status(400).json({ error: 'URL inválida' });
+  }
+
+  const hostname = urlObj.hostname.toLowerCase();
+  const isAllowedProtocol = urlObj.protocol === 'https:' || urlObj.protocol === 'http:';
+  const isAllowedDomain = hostname === 'yupoo.com' || hostname.endsWith('.yupoo.com');
+
+  if (!isAllowedProtocol || !isAllowedDomain) {
+    return res.status(400).json({ error: 'Domínio não permitido' });
+  }
+
+  const headers = {
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+    'Referer': 'https://wanfing.x.yupoo.com/'
+  };
+
+  let lastError;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const response = await fetch(urlObj.toString(), {
+        headers,
+        redirect: 'follow',
+        signal: AbortSignal.timeout(10000)
+      });
+
+      if (!response.ok) {
+        return res.status(response.status).json({ error: `Yupoo returned ${response.status}` });
+      }
+
+      const contentType = response.headers.get('content-type') || 'image/jpeg';
+      res.setHeader('Content-Type', contentType);
+      res.setHeader('Cache-Control', 'public, max-age=604800, s-maxage=604800, stale-while-revalidate=86400');
+      res.setHeader('Access-Control-Allow-Origin', '*');
+
+      if (req.method === 'HEAD') {
+        const len = response.headers.get('content-length');
+        if (len) res.setHeader('Content-Length', len);
+        return res.status(200).end();
+      }
+
+      const buffer = Buffer.from(await response.arrayBuffer());
+      return res.status(200).send(buffer);
+    } catch (error) {
+      lastError = error;
+    }
+  }
+
+  return res.status(502).json({
+    error: 'Failed to proxy image',
+    details: lastError?.message || 'Unknown upstream error'
+  });
+}
+
+
+===== server.py =====
+#!/usr/bin/env python3
+from collections import OrderedDict
+import html as html_lib
+import http.server
+import json
+import os
+import re
+import socketserver
+import sys
+import threading
+import time
+import urllib.parse
+import urllib.request
+
+PORT = 8080
+YUPOO_BASE_URL = "https://wanfing.x.yupoo.com"
+YUPOO_CATEGORY_URL = f"{YUPOO_BASE_URL}/categories/3852491"
+USER_AGENT = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+    "AppleWebKit/537.36 (KHTML, like Gecko) "
+    "Chrome/124.0.0.0 Safari/537.36"
+)
+
+PRODUCT_TYPE_PRICES = {
+    "fan": 8.00,
+    "player": 10.00,
+    "fan_long_sleeve": 11.00,
+    "long_sleeve": 13.00,
+    "retro_long_sleeve": 17.00,
+    "retro": 12.00,
+    "shorts": 8.00,
+    "training_kit": 22.00,
+    "tracksuit_full_zip": 40.00,
+    "tracksuit_zip": 39.00,
+    "kids": 10.00,
+    "kids_retro": 14.00,
+    "nba": 18.00,
+}
+
+# Cache + controle de concorrência local para evitar rajadas de DNS/TLS no dev server
+IMAGE_CACHE_MAX = 96
+_image_cache: "OrderedDict[str, tuple[str, bytes]]" = OrderedDict()
+_image_cache_lock = threading.Lock()
+_url_locks: "dict[str, threading.Lock]" = {}
+_url_locks_guard = threading.Lock()
+_upstream_semaphore = threading.BoundedSemaphore(6)
+
+_yupoo_cache: "dict[int, tuple[float, list]]" = {}
+_yupoo_cache_lock = threading.Lock()
+YUPOO_CACHE_TTL_SECONDS = 60.0
+
+
+def _get_url_lock(url: str) -> threading.Lock:
+    with _url_locks_guard:
+        lock = _url_locks.get(url)
+        if lock is None:
+            lock = threading.Lock()
+            _url_locks[url] = lock
+        return lock
+
+
+def _fetch_upstream_bytes(url: str, headers: dict, retries: int = 2) -> tuple[str, bytes]:
+    last_err = None
+    for attempt in range(retries):
+        try:
+            with _upstream_semaphore:
+                req = urllib.request.Request(url, headers=headers)
+                with urllib.request.urlopen(req, timeout=10) as response:
+                    content_type = response.headers.get("Content-Type", "application/octet-stream")
+                    content = response.read()
+                    return content_type, content
+        except Exception as err:
+            last_err = err
+            if attempt + 1 < retries:
+                time.sleep(0.2 * (attempt + 1))
+    raise last_err  # type: ignore[misc]
+
+
+def infer_item_type(title: str) -> str:
+    lower = title.lower()
+    is_retro = "retro" in lower
+    is_long = "long sleeve" in lower or "manga longa" in lower
+    is_kids = "kids" in lower or "kid" in lower or "children" in lower
+
+    if "nba" in lower:
+        return "nba"
+    if "full zip" in lower and ("tracksuit" in lower or "suit" in lower):
+        return "tracksuit_full_zip"
+    if "tracksuit" in lower or ("zip" in lower and "jacket" in lower):
+        return "tracksuit_zip"
+    if "training" in lower:
+        return "training_kit"
+    if "shorts" in lower and "kit" not in lower:
+        return "shorts"
+    if is_kids and is_retro:
+        return "kids_retro"
+    if is_kids:
+        return "kids"
+    if is_retro and is_long:
+        return "retro_long_sleeve"
+    if "fan" in lower and is_long:
+        return "fan_long_sleeve"
+    if is_long:
+        return "long_sleeve"
+    if is_retro:
+        return "retro"
+    if "player" in lower:
+        return "player"
+    return "fan"
+
+
+def parse_yupoo_html(raw_html: str) -> list:
+    items = []
+    seen_ids = set()
+    block_pattern = re.compile(
+        r'<a[^>]*class="album__main"[^>]*>.*?</a>\s*<div[^>]*class="[^"]*album__title[^"]*"[^>]*>(.*?)</div>',
+        re.DOTALL | re.IGNORECASE,
+    )
+    for match in block_pattern.finditer(raw_html):
+        chunk = match.group(0)
+        raw_title = html_lib.unescape(re.sub(r"<[^>]+>", "", match.group(1))).strip()
+        if not raw_title or raw_title in (".", ".."):
+            continue
+
+        href_m = re.search(r'href="([^"]+)"', chunk)
+        img_m = re.search(r'<img[^>]+(?:data-origin-src|data-src|src)="([^"]+)"', chunk, re.IGNORECASE)
+        if not href_m or not img_m:
+            continue
+
+        href = html_lib.unescape(href_m.group(1))
+        yupoo_url = href if href.startswith("http") else f"{YUPOO_BASE_URL}{href}"
+        image_url = html_lib.unescape(img_m.group(1))
+        if image_url.startswith("//"):
+            image_url = f"https:{image_url}"
+
+        album_m = re.search(r"/albums/(\d+)", href)
+        safe_fallback = re.sub(r"[^a-zA-Z0-9_-]", "_", raw_title)[:40] or "item"
+        album_id = album_m.group(1) if album_m else safe_fallback
+        item_id = f"yp_{album_id}"
+        if item_id in seen_ids:
+            continue
+        seen_ids.add(item_id)
+
+        item_type = infer_item_type(raw_title)
+        price_usd = PRODUCT_TYPE_PRICES.get(item_type, 8.00)
+
+        size_m = re.search(
+            r"\b((?:Kids?\s*)?(?:S|XS|M|L|XL|XXL|XXXL|XXXXL|\d{2})[-–](?:S|M|L|XL|XXL|XXXL|XXXXL|X{2,5}L|\d{2}))\b",
+            raw_title,
+            re.IGNORECASE,
+        )
+        size_range = size_m.group(1) if size_m else "S-XXL"
+        model = raw_title.replace(size_m.group(0), "").strip() if size_m else raw_title
+        model = re.sub(r"\s{2,}", " ", model) or raw_title
+
+        items.append(
+            {
+                "id": item_id,
+                "title": raw_title,
+                "model": model,
+                "size_range": size_range,
+                "sizes": ["P (S)", "M (M)", "G (L)", "GG (XL)", "2XL (XG)", "3XL", "4XL"],
+                "price": price_usd,
+                "price_usd": price_usd,
+                "image": image_url,
+                "yupoo_url": yupoo_url,
+                "category": "Futebol & Esportes",
+                "item_type": item_type,
+                "source": "yupoo-live",
+            }
+        )
+    return items
+
+
+class ThreadingHTTPServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+
+
+class StoreRequestHandler(http.server.SimpleHTTPRequestHandler):
+    def _safe_write(self, data: bytes):
+        try:
+            self.wfile.write(data)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+    def send_json(self, status_code: int, payload, send_body: bool = True):
+        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        try:
+            self.send_response(status_code)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.end_headers()
+            if send_body:
+                self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+    def send_image_response(self, content_type: str, content: bytes, send_body: bool = True):
+        try:
+            self.send_response(200)
+            self.send_header("Content-Type", content_type or "image/jpeg")
+            self.send_header("Content-Length", str(len(content)))
+            self.send_header("Cache-Control", "public, max-age=86400")
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.end_headers()
+            if send_body:
+                self.wfile.write(content)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+    def do_OPTIONS(self):
+        try:
+            self.send_response(204)
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS")
+            self.end_headers()
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+    def _handle_request(self, is_head: bool = False):
+        parsed = urllib.parse.urlparse(self.path)
+
+        if parsed.path == "/favicon.ico":
+            try:
+                self.send_response(204)
+                self.end_headers()
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            return
+
+        # Proxy de imagens Yupoo (equivalente a /api/proxy-img.js na Vercel)
+        if parsed.path in ("/proxy-img", "/api/proxy-img"):
+            params = urllib.parse.parse_qs(parsed.query)
+            img_url = params.get("url", [None])[0]
+
+            if not img_url:
+                self.send_json(400, {"error": "Missing 'url' query parameter"}, send_body=not is_head)
+                return
+
+            try:
+                target = urllib.parse.urlparse(img_url)
+            except Exception:
+                self.send_json(400, {"error": "URL inválida"}, send_body=not is_head)
+                return
+
+            hostname = (target.hostname or "").lower()
+            if target.scheme not in ("http", "https") or not (
+                hostname == "yupoo.com" or hostname.endswith(".yupoo.com")
+            ):
+                self.send_json(400, {"error": "Domínio não permitido"}, send_body=not is_head)
+                return
+
+            with _image_cache_lock:
+                cached = _image_cache.get(img_url)
+                if cached is not None:
+                    _image_cache.move_to_end(img_url)
+            if cached is not None:
+                self.send_image_response(cached[0], cached[1], send_body=not is_head)
+                return
+
+            url_lock = _get_url_lock(img_url)
+            with url_lock:
+                with _image_cache_lock:
+                    cached = _image_cache.get(img_url)
+                    if cached is not None:
+                        _image_cache.move_to_end(img_url)
+                if cached is not None:
+                    self.send_image_response(cached[0], cached[1], send_body=not is_head)
+                    return
+
+                try:
+                    content_type, content = _fetch_upstream_bytes(
+                        img_url,
+                        headers={
+                            "User-Agent": USER_AGENT,
+                            "Referer": f"{YUPOO_BASE_URL}/",
+                        },
+                        retries=2,
+                    )
+                    if not content_type or content_type == "application/octet-stream":
+                        content_type = "image/jpeg"
+                except Exception as err:
+                    self.send_json(502, {"error": f"Failed to fetch image: {err}"}, send_body=not is_head)
+                    return
+
+                with _image_cache_lock:
+                    _image_cache[img_url] = (content_type, content)
+                    _image_cache.move_to_end(img_url)
+                    while len(_image_cache) > IMAGE_CACHE_MAX:
+                        _image_cache.popitem(last=False)
+
+            self.send_image_response(content_type, content, send_body=not is_head)
+            return
+
+        # Sync automático do Yupoo (equivalente a /api/yupoo.js na Vercel)
+        if parsed.path in ("/api/yupoo", "/yupoo-products"):
+            params = urllib.parse.parse_qs(parsed.query)
+            try:
+                page_num = max(1, min(5, int(params.get("page", ["1"])[0])))
+            except ValueError:
+                page_num = 1
+
+            now = time.monotonic()
+            with _yupoo_cache_lock:
+                entry = _yupoo_cache.get(page_num)
+                if entry and (now - entry[0]) < YUPOO_CACHE_TTL_SECONDS:
+                    self.send_json(200, entry[1], send_body=not is_head)
+                    return
+
+            target_url = f"{YUPOO_CATEGORY_URL}?page={page_num}" if page_num > 1 else YUPOO_CATEGORY_URL
+            try:
+                _, raw_bytes = _fetch_upstream_bytes(
+                    target_url,
+                    headers={
+                        "User-Agent": USER_AGENT,
+                        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                    },
+                    retries=2,
+                )
+                raw_html = raw_bytes.decode("utf-8", errors="replace")
+                items = parse_yupoo_html(raw_html)
+                with _yupoo_cache_lock:
+                    _yupoo_cache[page_num] = (time.monotonic(), items)
+                self.send_json(200, items, send_body=not is_head)
+                return
+            except Exception as err:
+                self.send_json(502, {"error": f"Failed to fetch Yupoo catalog: {err}"}, send_body=not is_head)
+                return
+
+        if is_head:
+            super().do_HEAD()
+        else:
+            super().do_GET()
+
+    def do_GET(self):
+        self._handle_request(is_head=False)
+
+    def do_HEAD(self):
+        self._handle_request(is_head=True)
+
+    def log_message(self, format, *args):
+        sys.stderr.write(f"[server] {self.address_string()} - {format % args}\n")
+
+
+def run():
+    os.chdir(os.path.dirname(os.path.abspath(__file__)))
+    with ThreadingHTTPServer(("", PORT), StoreRequestHandler) as httpd:
+        print(f"Server started at http://localhost:{PORT}")
+        sys.stdout.flush()
+        httpd.serve_forever()
+
+
+if __name__ == "__main__":
+    run()
+
+
+===== index.html =====
+<!DOCTYPE html>
+<html lang="pt-BR">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title data-i18n="siteTitle">Loja Tetê – Catálogo Premium</title>
+  <meta name="description"
+    content="Catálogo completo de camisas esportivas com seleção de Modelo, Tamanho, Quantidade, Personalizações e Frete Integrado ao WhatsApp.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link
+    href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Noto+Sans+SC:wght@400;500;700&display=swap"
+    rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+  <!-- Header / Barra Superior -->
+  <header class="header">
+    <div class="container nav-content">
+      <div class="brand">
+        <div class="logo-icon" aria-hidden="true"><i class="fa-solid fa-shirt"></i></div>
+        <div class="brand-text">
+          <h1>Loja Tetê</h1>
+          <p class="tagline" data-i18n="tagline">Catálogo premium – pedidos via WhatsApp</p>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <!-- Seletor de Idiomas -->
+        <div class="lang-selector" role="group" aria-label="Idioma">
+          <button type="button" class="lang-btn active" data-lang="pt" title="Português" role="button"
+            aria-label="Selecionar idioma Português">🇧🇷 PT</button>
+          <button type="button" class="lang-btn" data-lang="en" title="English" role="button"
+            aria-label="Selecionar idioma English">🇺🇸 EN</button>
+          <button type="button" class="lang-btn" data-lang="zh" title="中文 (Chinese)" role="button"
+            aria-label="Selecionar idioma 中文">🇨🇳 中文</button>
+        </div>
+
+        <!-- Badge de Cotação Interativa -->
+        <button type="button" class="rate-badge" id="rate-badge-pill" title="Clique para ajustar a cotação do dólar"
+          aria-label="Ajustar cotação do dólar">
+          <span class="pulse-dot" aria-hidden="true"></span>
+          <i class="fa-solid fa-coins" aria-hidden="true"></i>
+          <span>1 USD = R$ <strong id="header-rate-display">5,80</strong></span>
+        </button>
+
+        <button type="button" id="open-settings-btn" class="btn-icon" title="Configurar WhatsApp, Dólar e Cotação"
+          aria-label="Configurações da Loja">
+          <i class="fa-solid fa-sliders" aria-hidden="true"></i>
+          <span class="settings-label" data-i18n="adjustStore">Configurações</span>
+        </button>
+
+        <button type="button" id="cart-floating-btn" class="btn-cart" aria-label="Abrir carrinho"
+          aria-controls="cart-sidebar" aria-expanded="false">
+          <i class="fa-solid fa-cart-shopping" aria-hidden="true"></i>
+          <span class="cart-label" data-i18n="cart">Carrinho</span>
+          <span id="cart-badge" class="badge">0</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Banner Informativo -->
+  <section class="hero-banner">
+    <div class="container">
+      <div class="banner-card">
+        <div class="banner-info">
+          <div class="banner-badge">
+            <i class="fa-solid fa-bolt" aria-hidden="true"></i>
+            <span data-i18n="bannerBadge">Catálogo 2026/27 Sincronizado com Yupoo</span>
+          </div>
+          <h2 data-i18n="bannerTitle">Catálogo Premium de Camisas de Time 🔥</h2>
+          <p data-i18n="bannerDesc">Selecione modelo, versão, tamanho, customizações e frete. Preço em dólares
+            convertido automaticamente para reais.</p>
+
+          <div class="banner-perks">
+            <span class="perk-tag"><i class="fa-solid fa-truck-fast" aria-hidden="true"></i> <span
+                data-i18n="perkFreeShipping">Frete Grátis 5+ Peças</span></span>
+            <span class="perk-tag"><i class="fa-brands fa-whatsapp" aria-hidden="true"></i> <span
+                data-i18n="perkWhatsApp">Atendimento Direto</span></span>
+            <span class="perk-tag"><i class="fa-solid fa-tags" aria-hidden="true"></i> <span
+                data-i18n="perkFactoryPrice">Preço Direto da Fábrica</span></span>
+          </div>
+        </div>
+
+        <div class="banner-stats">
+          <div class="stat-pill">
+            <div class="stat-icon-wrap" aria-hidden="true"><i class="fa-solid fa-boxes-stacked"></i></div>
+            <div class="stat-info-text">
+              <span class="stat-lbl" data-i18n="productsStat">Produtos</span>
+              <strong id="catalog-total-stat">1.888</strong>
+            </div>
+          </div>
+          <div class="stat-pill highlight">
+            <div class="stat-icon-wrap wa" aria-hidden="true"><i class="fa-brands fa-whatsapp"></i></div>
+            <div class="stat-info-text">
+              <span class="stat-lbl">Checkout</span>
+              <strong data-i18n="directOrder">Pedido Direto</strong>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Conteúdo Principal: Catálogo + Carrinho -->
+  <main class="container main-layout">
+    <!-- Coluna do Catálogo -->
+    <section class="products-section" aria-label="Catálogo de Produtos">
+      <div class="section-controls">
+        <div class="search-row">
+          <div class="search-box">
+            <i class="fa-solid fa-magnifying-glass search-icon" aria-hidden="true"></i>
+            <input type="text" id="search-input" data-i18n-placeholder="searchPlaceholder"
+              placeholder="Buscar por time, seleção ou modelo (ex: Real Madrid, Barcelona, Brasil)..."
+              aria-label="Buscar produtos">
+            <button type="button" id="clear-search-btn" class="clear-search-btn" style="display:none;"
+              title="Limpar busca" aria-label="Limpar busca">&times;</button>
+          </div>
+        </div>
+
+        <!-- Chips de Categoria Rápida -->
+        <div class="category-chips" id="category-chips" role="tablist" aria-label="Filtrar por categoria">
+          <button type="button" class="chip active" data-filter="all" data-i18n="catAll">Todos</button>
+          <button type="button" class="chip" data-filter="fan" data-i18n="catFan">👕 Fan ($8)</button>
+          <button type="button" class="chip" data-filter="player" data-i18n="catPlayer">⚡ Players ($10)</button>
+          <button type="button" class="chip" data-filter="retro" data-i18n="catRetro">⏳ Retro ($12)</button>
+          <button type="button" class="chip" data-filter="kids" data-i18n="catKids">👦 Conjunto Kids ($10)</button>
+          <button type="button" class="chip" data-filter="long_sleeve" data-i18n="catLongSleeve">🥼 Manga Longa
+            ($13)</button>
+          <button type="button" class="chip" data-filter="training" data-i18n="catTraining">🏃 Treino ($22)</button>
+        </div>
+
+        <div class="filter-badge-bar">
+          <span id="products-count" class="count-badge">Carregando catálogo...</span>
+          <span class="verified-seal">
+            <i class="fa-solid fa-shield-halved" aria-hidden="true"></i>
+            <span data-i18n="verifiedProducts">Produtos 100% verificados</span>
+          </span>
+        </div>
+      </div>
+
+      <!-- Grade de Produtos -->
+      <div id="products-grid" class="products-grid">
+        <div class="catalog-loading">
+          <i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i>
+          <span>Carregando catálogo...</span>
+        </div>
+      </div>
+
+      <!-- Paginação -->
+      <nav class="pagination-controls" id="pagination-container" aria-label="Paginação"></nav>
+    </section>
+
+    <!-- Backdrop do Drawer Mobile -->
+    <div class="cart-backdrop" id="cart-backdrop" aria-hidden="true"></div>
+
+    <!-- Sidebar / Drawer do Carrinho -->
+    <aside class="cart-sidebar" id="cart-sidebar" aria-label="Carrinho de Compras">
+      <div class="cart-card">
+        <div class="cart-header">
+          <div class="cart-title">
+            <i class="fa-solid fa-bag-shopping" aria-hidden="true"></i>
+            <h3 data-i18n="yourCart">Seu Carrinho</h3>
+          </div>
+          <div class="cart-header-actions">
+            <button type="button" id="clear-cart-btn" class="btn-text-danger" title="Esvaziar carrinho">
+              <i class="fa-solid fa-trash-can" aria-hidden="true"></i> <span data-i18n="clearCart">Limpar</span>
+            </button>
+            <button type="button" id="close-cart-drawer" class="btn-close-drawer"
+              aria-label="Fechar carrinho">&times;</button>
+          </div>
+        </div>
+
+        <!-- Banner de Progresso do Frete Grátis -->
+        <div class="shipping-progress-card" id="shipping-progress-box">
+          <div class="progress-labels">
+            <span class="progress-title"><i class="fa-solid fa-truck-fast" aria-hidden="true"></i> <span
+                data-i18n="shippingPromoTitle">Promoção Frete Grátis</span></span>
+            <span class="progress-target" id="progress-target-text">Faltam 5 peças</span>
+          </div>
+          <div class="progress-bar-bg">
+            <div class="progress-bar-fill" id="shipping-progress-bar" style="width: 0%;"></div>
+          </div>
+        </div>
+
+        <!-- Lista de itens do carrinho -->
+        <div id="cart-items" class="cart-items-list">
+          <div class="empty-cart-state">
+            <div class="empty-cart-icon">
+              <i class="fa-solid fa-basket-shopping" aria-hidden="true"></i>
+            </div>
+            <p data-i18n="emptyCartTitle">Seu carrinho está vazio.</p>
+            <span data-i18n="emptyCartDesc">Selecione produtos, modelo e tamanho para começar!</span>
+          </div>
+        </div>
+
+        <!-- Formulário do Cliente -->
+        <div class="order-form">
+          <h4><i class="fa-solid fa-user-check" aria-hidden="true"></i> <span data-i18n="orderData">Dados para o
+              Pedido</span></h4>
+
+          <div class="input-group">
+            <label for="customer-name" data-i18n="yourName">Seu Nome *</label>
+            <input type="text" id="customer-name" data-i18n-placeholder="namePlaceholder"
+              placeholder="Ex: Lucas Ferreira" required>
+          </div>
+
+          <div class="input-group">
+            <label for="customer-address" data-i18n="deliveryAddress">Endereço de Entrega / Cidade</label>
+            <input type="text" id="customer-address" data-i18n-placeholder="addressPlaceholder"
+              placeholder="Ex: Av. Paulista, 1000 - São Paulo/SP">
+          </div>
+
+          <div class="input-group">
+            <label for="order-notes" data-i18n="notes">Observações / Instruções</label>
+            <textarea id="order-notes" rows="2" data-i18n-placeholder="notesPlaceholder"
+              placeholder="Ex: Entregar à tarde, embalar para presente, etc."></textarea>
+          </div>
+        </div>
+
+        <!-- Resumo Financeiro com Frete -->
+        <div class="cart-summary">
+          <div class="summary-line">
+            <span data-i18n="dollarRate">Cotação do Dólar:</span>
+            <span id="cart-exchange-rate" class="rate-value">1 USD = R$ 5,80</span>
+          </div>
+          <div class="summary-line">
+            <span data-i18n="subtotalUSD">Subtotal Itens (USD):</span>
+            <span id="subtotal-usd-val" class="subtotal-usd">$ 0.00</span>
+          </div>
+          <div class="summary-line">
+            <span data-i18n="subtotalBRL">Subtotal Itens (BRL):</span>
+            <span id="subtotal-val">R$ 0,00</span>
+          </div>
+          <div class="summary-line shipping-line" id="shipping-display-row">
+            <span data-i18n="shippingUSD">Frete (USD):</span>
+            <span id="shipping-usd-val" class="shipping-val">$ 0.00</span>
+          </div>
+          <div class="summary-shipping-info" id="shipping-info-badge">
+            <i class="fa-solid fa-truck-fast" aria-hidden="true"></i>
+            <span id="shipping-info-text">Frete: 1 un = 5$ | 2 un = 4$ | 3 un = 3$ | 4 un = 2$ | 5+ un = GRÁTIS!</span>
+          </div>
+          <div class="summary-line total-line">
+            <div>
+              <span data-i18n="totalToPay">Total a Pagar:</span>
+              <div class="total-usd-sub" id="total-usd-val">$ 0.00 USD</div>
+            </div>
+            <span id="total-val" class="total-brl-val">R$ 0,00</span>
+          </div>
+        </div>
+
+        <!-- Botão Finalizar no WhatsApp -->
+        <button type="button" id="btn-send-whatsapp" class="btn-whatsapp" disabled>
+          <i class="fa-brands fa-whatsapp" aria-hidden="true"></i>
+          <span data-i18n="buyOnWhatsApp">Comprar e Enviar no WhatsApp</span>
+        </button>
+
+        <p class="privacy-note" data-i18n="privacyNote">
+          O pedido será gerado em mensagem pronta com todos os adicionais e frete detalhados direto para o WhatsApp.
+        </p>
+      </div>
+    </aside>
+  </main>
+
+  <!-- Modal: Configuração da Loja -->
+  <div class="modal" id="modal-settings" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title"
+    aria-hidden="true">
+    <div class="modal-backdrop" id="backdrop-settings"></div>
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3 id="settings-modal-title"><i class="fa-solid fa-gear" aria-hidden="true"></i> <span
+            data-i18n="configTitle">Configurações da Loja</span></h3>
+        <button type="button" class="btn-close-modal" id="close-settings-modal"
+          aria-label="Fechar configurações">&times;</button>
+      </div>
+      <form id="form-settings" class="modal-body">
+        <div class="input-group">
+          <label for="store-phone" data-i18n="whatsAppNumber">Número de WhatsApp da sua Loja *</label>
+          <input type="text" id="store-phone" placeholder="Ex: 8615875982936" value="8615875982936" required>
+          <small class="helper-text">DDD + 9 dígitos com DDI 55 (ex: <code>8615875982936</code>).</small>
+        </div>
+
+        <div class="input-group">
+          <label for="store-name-input" data-i18n="storeName">Nome da Loja</label>
+          <input type="text" id="store-name-input" value="Loja Tetê">
+        </div>
+
+        <div class="input-row">
+          <div class="input-group">
+            <label for="store-exchange-rate-input" data-i18n="dollarRateInput">Cotação do Dólar no seu App (R$ por 1
+              USD) *</label>
+            <input type="number" step="0.001" min="1" id="store-exchange-rate-input" value="5.80" required>
+            <small class="helper-text" data-i18n="dollarRateHelper">Insira a cotação exata mostrada no app de
+              transferência (ex: Wise, Nomad, Remessa Online, etc.).</small>
+          </div>
+          <div class="input-group">
+            <label for="store-default-price-input" data-i18n="defaultPriceUSD">Preço Padrão Fan (US$)</label>
+            <input type="number" step="0.01" min="1" id="store-default-price-input" value="8.00" required>
+            <small class="helper-text" data-i18n="defaultPriceHelper">Preço base da versão Fan (padrão: 8.00).</small>
+          </div>
+        </div>
+
+        <div class="modal-actions">
+          <button type="button" class="btn-secondary" id="cancel-settings-modal" data-i18n="cancel">Cancelar</button>
+          <button type="submit" class="btn-primary"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> <span
+              data-i18n="saveChanges">Salvar Alterações</span></button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <!-- Barra Flutuante Móvel do Carrinho -->
+  <div class="mobile-cart-bar" id="mobile-cart-bar">
+    <div class="mobile-cart-info">
+      <span class="mobile-cart-qty"><strong id="mobile-badge">0</strong> <span
+          data-i18n="piecesLabel">peças</span></span>
+      <span class="mobile-cart-total" id="mobile-total-val">R$ 0,00</span>
+    </div>
+    <button type="button" class="mobile-cart-btn" id="mobile-cart-scroll-btn">
+      <i class="fa-solid fa-bag-shopping" aria-hidden="true"></i> <span data-i18n="viewCart">Ver Carrinho</span>
+    </button>
+  </div>
+
+  <!-- Botão Voltar ao Topo -->
+  <button type="button" id="btn-back-to-top" class="btn-back-to-top" title="Voltar ao topo" aria-label="Voltar ao topo">
+    <i class="fa-solid fa-arrow-up" aria-hidden="true"></i>
+  </button>
+
+  <footer class="footer">
+    <div class="container">
+      <div class="footer-content">
+        <div class="footer-brand">
+          <div class="logo-icon small" aria-hidden="true"><i class="fa-solid fa-shirt"></i></div>
+          <strong>Loja Tetê</strong>
+        </div>
+        <p>© <span id="current-year"></span> - <span data-i18n="footerText">Catálogo integrado e sincronizado.
+            Desenvolvido para conversão direta via WhatsApp.</span></p>
+      </div>
+    </div>
+  </footer>
+
+  <script src="i18n.js"></script>
+  <script src="app.js"></script>
+</body>
+
+</html>
+
+===== app.js =====
+// ============================================================================
+// Loja Tetê — Aplicação Principal (Vercel + Sync Automático Yupoo)
+// ============================================================================
+
+let currentLang = localStorage.getItem('store_lang') || 'pt';
+let allProducts = [];
+let filteredProducts = [];
+let cart = [];
+let currentPage = 1;
+let activeCategory = 'all';
+const ITEMS_PER_PAGE = 24;
+
+// === Tabelas de Preços Base em Dólar (US$) ===
+const PRODUCT_TYPE_PRICES = {
+  fan: 8.00,
+  player: 10.00,
+  fan_long_sleeve: 11.00,
+  long_sleeve: 13.00,
+  retro_long_sleeve: 17.00,
+  retro: 12.00,
+  shorts: 8.00,
+  training_kit: 22.00,
+  tracksuit_full_zip: 40.00,
+  tracksuit_zip: 39.00,
+  kids: 10.00,
+  kids_retro: 14.00,
+  nba: 18.00
+};
+
+const SIZE_SURCHARGES = {
+  '3XL': 2.00,
+  '4XL': 2.00
+};
+
+const ADDON_PRICES = {
+  personalization: 3.00,
+  patch: 1.00,
+  full_sponsor: 5.00
+};
+
+const BASE_SIZES = [
+  'P (S)', 'M (M)', 'G (L)', 'GG (XL)', '2XL (XG)',
+  '3XL', '4XL',
+  'Kids (16)', 'Kids (18)', 'Kids (20)',
+  'Kids (22)', 'Kids (24)', 'Kids (26)', 'Kids (28)'
+];
+
+const DEFAULT_WHATSAPP = '8615875982936';
+const savedWhatsapp = localStorage.getItem('store_whatsapp');
+const initialWhatsapp = (!savedWhatsapp || savedWhatsapp === '5511999999999')
+  ? DEFAULT_WHATSAPP
+  : savedWhatsapp;
+
+let storeConfig = {
+  phone: initialWhatsapp,
+  name: localStorage.getItem('store_name') || 'Loja Tetê',
+  exchangeRate: parseFloat(localStorage.getItem('store_exchange_rate')) || 5.80,
+  defaultPriceUSD: parseFloat(localStorage.getItem('store_default_price_usd')) || 8.00
+};
+
+// === Elementos DOM ===
+const productsGrid = document.getElementById('products-grid');
+const searchInput = document.getElementById('search-input');
+const clearSearchBtn = document.getElementById('clear-search-btn');
+const categoryChips = document.getElementById('category-chips');
+const productsCountEl = document.getElementById('products-count');
+const cartItemsContainer = document.getElementById('cart-items');
+const cartBadge = document.getElementById('cart-badge');
+const subtotalVal = document.getElementById('subtotal-val');
+const subtotalUsdVal = document.getElementById('subtotal-usd-val');
+const shippingUsdVal = document.getElementById('shipping-usd-val');
+const shippingInfoBadge = document.getElementById('shipping-info-badge');
+const progressBarFill = document.getElementById('shipping-progress-bar');
+const progressTargetText = document.getElementById('progress-target-text');
+const totalVal = document.getElementById('total-val');
+const totalUsdVal = document.getElementById('total-usd-val');
+const cartExchangeRate = document.getElementById('cart-exchange-rate');
+const headerRateDisplay = document.getElementById('header-rate-display');
+const rateBadgePill = document.getElementById('rate-badge-pill');
+const btnSendWhatsapp = document.getElementById('btn-send-whatsapp');
+const clearCartBtn = document.getElementById('clear-cart-btn');
+const toastEl = document.getElementById('toast');
+const paginationContainer = document.getElementById('pagination-container');
+
+// Drawer & Mobile
+const cartFloatingBtn = document.getElementById('cart-floating-btn');
+const cartSidebar = document.getElementById('cart-sidebar');
+const cartBackdrop = document.getElementById('cart-backdrop');
+const closeCartDrawerBtn = document.getElementById('close-cart-drawer');
+const mobileBadge = document.getElementById('mobile-badge');
+const mobileTotalVal = document.getElementById('mobile-total-val');
+const mobileCartScrollBtn = document.getElementById('mobile-cart-scroll-btn');
+const btnBackToTop = document.getElementById('btn-back-to-top');
+
+// Modal Settings
+const modalSettings = document.getElementById('modal-settings');
+const openSettingsBtn = document.getElementById('open-settings-btn');
+const closeSettingsModal = document.getElementById('close-settings-modal');
+const cancelSettingsModal = document.getElementById('cancel-settings-modal');
+const formSettings = document.getElementById('form-settings');
+const storePhoneInput = document.getElementById('store-phone');
+const storeNameInput = document.getElementById('store-name-input');
+const storeExchangeRateInput = document.getElementById('store-exchange-rate-input');
+const storeDefaultPriceInput = document.getElementById('store-default-price-input');
+
+let lastModalTrigger = null;
+
+// === Cálculos e Helpers ===
+function calculateShipping(totalPieces) {
+  if (totalPieces <= 0) return 0;
+  if (totalPieces === 1) return 5.00;
+  if (totalPieces === 2) return 4.00;
+  if (totalPieces === 3) return 3.00;
+  if (totalPieces === 4) return 2.00;
+  return 0;
+}
+
+function getBaseTypePriceUSD(typeKey) {
+  if (typeKey === 'fan') {
+    return storeConfig.defaultPriceUSD || PRODUCT_TYPE_PRICES.fan;
+  }
+  return PRODUCT_TYPE_PRICES[typeKey] || storeConfig.defaultPriceUSD || 8.00;
+}
+
+function t(key, ...args) {
+  const dict = i18n[currentLang] || i18n.pt;
+  let text = dict[key] || i18n.pt[key] || key;
+  args.forEach(arg => { text = text.replace('%s', arg); });
+  return text;
+}
+
+function getTypeLabel(typeKey) {
+  const dict = i18n[currentLang] || i18n.pt;
+  return (dict.types && dict.types[typeKey]) ? dict.types[typeKey] : typeKey;
+}
+
+function getSizeLabel(sizeKey) {
+  const dict = i18n[currentLang] || i18n.pt;
+  return (dict.sizes && dict.sizes[sizeKey]) ? dict.sizes[sizeKey] : sizeKey;
+}
+
+function safeExternalUrl(url) {
+  if (!url) return '#';
+  try {
+    const parsed = new URL(url, window.location.origin);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.toString();
+    }
+  } catch {
+    // ignore invalid URL
+  }
+  return '#';
+}
+
+function escapeHtml(text) {
+  if (!text) return '';
+  return String(text)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#039;');
+}
+
+// === Inicialização ===
+document.addEventListener('DOMContentLoaded', () => {
+  const yearEl = document.getElementById('current-year');
+  if (yearEl) yearEl.textContent = new Date().getFullYear();
+  applyLanguage(currentLang);
+  loadStoreConfig();
+  loadCartFromStorage();
+  fetchProducts();
+  setupEventListeners();
+});
+
+// === Troca de Idioma ===
+function applyLanguage(lang) {
+  if (!i18n[lang]) lang = 'pt';
+  currentLang = lang;
+  localStorage.setItem('store_lang', currentLang);
+  document.documentElement.lang = currentLang === 'pt' ? 'pt-BR' : (currentLang === 'zh' ? 'zh-CN' : 'en');
+
+  document.querySelectorAll('.lang-btn').forEach(btn => {
+    btn.classList.toggle('active', btn.getAttribute('data-lang') === currentLang);
+  });
+
+  document.querySelectorAll('[data-i18n]').forEach(el => {
+    const key = el.getAttribute('data-i18n');
+    el.textContent = t(key);
+  });
+
+  document.querySelectorAll('[data-i18n-placeholder]').forEach(el => {
+    const key = el.getAttribute('data-i18n-placeholder');
+    el.setAttribute('placeholder', t(key));
+  });
+
+  const titleEl = document.querySelector('title[data-i18n]');
+  if (titleEl) titleEl.textContent = t('siteTitle');
+  document.title = t('siteTitle');
+
+  if (allProducts.length > 0) {
+    renderProducts();
+    updateProductsCount();
+  }
+  renderCart();
+}
+
+// === Configuração da Loja ===
+function loadStoreConfig() {
+  if (storePhoneInput) storePhoneInput.value = storeConfig.phone;
+  if (storeNameInput) storeNameInput.value = storeConfig.name;
+  if (storeExchangeRateInput) storeExchangeRateInput.value = storeConfig.exchangeRate.toFixed(2);
+  if (storeDefaultPriceInput) storeDefaultPriceInput.value = storeConfig.defaultPriceUSD.toFixed(2);
+  updateHeaderRate();
+}
+
+function updateHeaderRate() {
+  if (headerRateDisplay) {
+    headerRateDisplay.textContent = storeConfig.exchangeRate.toFixed(2).replace('.', ',');
+  }
+  if (cartExchangeRate) {
+    cartExchangeRate.textContent = `1 USD = R$ ${storeConfig.exchangeRate.toFixed(2).replace('.', ',')}`;
+  }
+}
+
+function saveStoreConfig(e) {
+  e.preventDefault();
+  let cleanPhone = storePhoneInput.value.replace(/\D/g, '');
+    if (cleanPhone && !cleanPhone.startsWith('55') && cleanPhone.length <= 11) {
+      cleanPhone = '55' + cleanPhone;
+    }
+
+    storeConfig.phone = cleanPhone.length >= 10 ? cleanPhone : DEFAULT_WHATSAPP;
+    storeConfig.name = storeNameInput.value.trim() || 'Loja Tetê';
+    storeConfig.exchangeRate = parseFloat(storeExchangeRateInput.value) || 5.80;
+    storeConfig.defaultPriceUSD = parseFloat(storeDefaultPriceInput.value) || 8.00;
+
+    localStorage.setItem('store_whatsapp', storeConfig.phone);
+    localStorage.setItem('store_name', storeConfig.name);
+    localStorage.setItem('store_exchange_rate', storeConfig.exchangeRate);
+    localStorage.setItem('store_default_price_usd', storeConfig.defaultPriceUSD);
+
+    updateHeaderRate();
+    closeModal(modalSettings);
+    showToast(`Cotação atualizada: 1 USD = R$ ${storeConfig.exchangeRate.toFixed(2).replace('.', ',')}`);
+    renderProducts();
+    renderCart();
+  }
+
+  // === Buscar Produtos (products.json + Sync Automático via /api/yupoo) ===
+  async function fetchYupooProducts() {
+    try {
+      const response = await fetch('/api/yupoo');
+      if (!response.ok) return [];
+      const data = await response.json();
+      return Array.isArray(data) ? data : [];
+    } catch (err) {
+      console.warn('Yupoo sync indisponível:', err);
+      return [];
+    }
+  }
+
+  function getProductDedupKey(prod) {
+    const url = String(prod?.yupoo_url || '');
+    const albumMatch = url.match(/\/albums\/(\d+)/);
+    if (albumMatch) return `album:${albumMatch[1]}`;
+    if (url) return `url:${url.split('?')[0].toLowerCase()}`;
+    return `model:${String(prod?.model || prod?.title || '').trim().toLowerCase()}`;
+  }
+
+  function mergeCatalogProducts(baseList, liveList) {
+    if (!Array.isArray(liveList) || liveList.length === 0) return baseList;
+    const seenKeys = new Set(baseList.map(getProductDedupKey));
+    const newOnes = liveList.filter(p => {
+      const key = getProductDedupKey(p);
+      if (!key || seenKeys.has(key)) return false;
+      seenKeys.add(key);
+      return true;
+    });
+    return newOnes.length > 0 ? [...newOnes, ...baseList] : baseList;
+  }
+
+  async function fetchProducts() {
+    let loadedFromJson = false;
+
+    // 1) Tenta carregar catálogo base (products.json)
+    try {
+      const localRes = await fetch('/products.json');
+      if (localRes.ok) {
+        const data = await localRes.json();
+        if (Array.isArray(data) && data.length > 0) {
+          allProducts = data;
+          loadedFromJson = true;
+          applyFilters();
+          setupCatalogStats();
+        }
+      }
+    } catch (_) {
+      // continua para fallback Yupoo
+    }
+
+    // 2) Sincroniza automaticamente com wanfing.x.yupoo.com/categories/3852491 via /api/yupoo
+    const liveItems = await fetchYupooProducts();
+    if (liveItems.length > 0) {
+      if (!loadedFromJson) {
+        allProducts = liveItems;
+        applyFilters();
+        setupCatalogStats();
+        return;
+      }
+      const merged = mergeCatalogProducts(allProducts, liveItems);
+      if (merged !== allProducts) {
+        allProducts = merged;
+        applyFilters();
+        setupCatalogStats();
+      }
+      return;
+    }
+
+    if (loadedFromJson) return;
+
+    // 3) Caso nenhuma fonte responda, exibe mensagem amigável
+    if (productsCountEl) productsCountEl.textContent = `0 ${t('itemsFound')}`;
+    if (productsGrid) {
+      productsGrid.innerHTML = `
+      <div class="error-msg">
+        <i class="fa-solid fa-triangle-exclamation" style="font-size: 32px;"></i>
+        <h3>${t('catalogError')}</h3>
+      </div>
+    `;
+    }
+  }
+
+  function setupCatalogStats() {
+    const statEl = document.getElementById('catalog-total-stat');
+    if (statEl) {
+      statEl.textContent = allProducts.length.toLocaleString('pt-BR');
+    }
+  }
+
+  // === Filtros (Busca + Categorias) ===
+  function matchesCategory(prod, cat) {
+    if (cat === 'all') return true;
+    const type = prod.item_type || 'fan';
+    if (cat === 'long_sleeve') {
+      return type === 'long_sleeve' || type === 'fan_long_sleeve' || type === 'retro_long_sleeve';
+    }
+    if (cat === 'training') {
+      return type === 'training_kit' || type === 'tracksuit_full_zip' || type === 'tracksuit_zip';
+    }
+    if (cat === 'kids') {
+      return type === 'kids' || type === 'kids_retro';
+    }
+    return type === cat;
+  }
+
+  function applyFilters() {
+    const query = searchInput ? searchInput.value.toLowerCase().trim() : '';
+    currentPage = 1;
+
+    filteredProducts = allProducts.filter(p => {
+      if (!matchesCategory(p, activeCategory)) return false;
+      if (!query) return true;
+      return (
+        (p.model && p.model.toLowerCase().includes(query)) ||
+        (p.title && p.title.toLowerCase().includes(query))
+      );
+    });
+
+    renderProducts();
+    updateProductsCount();
+  }
+
+  function updateProductsCount() {
+    if (productsCountEl) {
+      productsCountEl.textContent = `${filteredProducts.length.toLocaleString('pt-BR')} ${t('itemsFound')}`;
+    }
+  }
+
+  // === Renderizar Produtos ===
+  function renderProducts() {
+    productsGrid.innerHTML = '';
+    const startIndex = (currentPage - 1) * ITEMS_PER_PAGE;
+    const pageItems = filteredProducts.slice(startIndex, startIndex + ITEMS_PER_PAGE);
+
+    if (pageItems.length === 0) {
+      productsGrid.innerHTML = `
+      <div class="catalog-loading">
+        <i class="fa-solid fa-magnifying-glass"></i>
+        <h3>${t('noProductsFound')}</h3>
+        <p>${t('tryOtherSearch')}</p>
+      </div>
+    `;
+      renderPagination(0);
+      return;
+    }
+
+    const fragment = document.createDocumentFragment();
+    const typeKeys = Object.keys(PRODUCT_TYPE_PRICES);
+
+    pageItems.forEach(prod => {
+      const prodId = String(prod.id);
+      const card = document.createElement('div');
+      card.className = 'product-card';
+      card.setAttribute('data-id', prodId);
+
+      const defaultType = prod.item_type || 'fan';
+      const baseTypePriceUSD = getBaseTypePriceUSD(defaultType);
+      const baseTypePriceBRL = baseTypePriceUSD * storeConfig.exchangeRate;
+
+      const imgSrc = prod.image
+        ? `/proxy-img?url=${encodeURIComponent(prod.image)}`
+        : 'https://placehold.co/400x400?text=Camisa+Futebol';
+
+      const typeOptionsHtml = typeKeys.map(k =>
+        `<option value="${k}" ${k === defaultType ? 'selected' : ''}>${escapeHtml(getTypeLabel(k))}</option>`
+      ).join('');
+
+      const sizeOptionsHtml = BASE_SIZES.map(s =>
+        `<option value="${escapeHtml(s)}">${escapeHtml(getSizeLabel(s))}</option>`
+      ).join('');
+
+      const safeYupooHref = escapeHtml(safeExternalUrl(prod.yupoo_url));
+      const safeModel = escapeHtml(prod.model || prod.title || 'Camisa');
+
+      card.innerHTML = `
+      <div class="product-image-container">
+        <img
+          src="${escapeHtml(imgSrc)}"
+          alt="${safeModel}"
+          class="product-img"
+          loading="lazy"
+          decoding="async"
+          referrerpolicy="no-referrer"
+          onerror="this.onerror=null; this.src='https://placehold.co/400x400?text=Sem+Foto';"
+        >
+        <a href="${safeYupooHref}" target="_blank" rel="noopener noreferrer" class="product-badge-source" title="${escapeHtml(t('seeYupoo'))}">
+          <i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i> ${escapeHtml(t('seeYupoo'))}
+        </a>
+      </div>
+
+      <div class="product-body">
+        <h3 class="product-title" title="${safeModel}">${safeModel}</h3>
+
+        <div class="product-price-container">
+          <div class="price-usd-main">
+            <span class="currency-symbol">$</span>
+            <span class="amount-usd" id="card-price-usd-${escapeHtml(prodId)}">${baseTypePriceUSD.toFixed(2)}</span>
+            <span class="currency-tag">USD</span>
+            <span class="surcharge-notice" id="surcharge-notice-${escapeHtml(prodId)}" style="display:none;"></span>
+          </div>
+          <div class="price-brl-converted">
+            <span id="card-price-brl-${escapeHtml(prodId)}">≈ R$ ${baseTypePriceBRL.toFixed(2).replace('.', ',')}</span>
+          </div>
+        </div>
+
+        <div class="product-config">
+          <div class="config-row">
+            <span class="config-label"><i class="fa-solid fa-tags" aria-hidden="true"></i> ${escapeHtml(t('versionType'))}</span>
+            <select class="type-select" id="type-select-${escapeHtml(prodId)}" data-id="${escapeHtml(prodId)}" aria-label="${escapeHtml(t('versionType'))}">
+              ${typeOptionsHtml}
+            </select>
+          </div>
+
+          <div class="config-row">
+            <span class="config-label"><i class="fa-solid fa-shirt" aria-hidden="true"></i> ${escapeHtml(t('sizeVersion'))}</span>
+            <select class="size-select" id="size-select-${escapeHtml(prodId)}" data-id="${escapeHtml(prodId)}" aria-label="${escapeHtml(t('sizeVersion'))}">
+              ${sizeOptionsHtml}
+            </select>
+          </div>
+
+          <div class="card-addons-box">
+            <button type="button" class="card-addons-header" data-id="${escapeHtml(prodId)}" aria-expanded="false">
+              <span><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> ${escapeHtml(t('customizationTitle'))}</span>
+              <i class="fa-solid fa-chevron-down addon-toggle-icon" id="addon-icon-${escapeHtml(prodId)}" aria-hidden="true"></i>
+            </button>
+            <div class="card-addons-body" id="addons-body-${escapeHtml(prodId)}" style="display: none;">
+              <label class="addon-checkbox-label">
+                <input type="checkbox" id="addon-perso-${escapeHtml(prodId)}" data-id="${escapeHtml(prodId)}" class="addon-checkbox">
+                <span>${escapeHtml(t('optPersonalization'))}</span>
+              </label>
+              <div class="addon-inputs-row" id="perso-inputs-${escapeHtml(prodId)}" style="display: none;">
+                <input type="text" id="custom-name-${escapeHtml(prodId)}" placeholder="${escapeHtml(t('customNamePlaceholder'))}" maxlength="15">
+                <input type="text" id="custom-number-${escapeHtml(prodId)}" placeholder="${escapeHtml(t('customNumberPlaceholder'))}" maxlength="3">
+              </div>
+
+              <label class="addon-checkbox-label">
+                <input type="checkbox" id="addon-patch-${escapeHtml(prodId)}" data-id="${escapeHtml(prodId)}" class="addon-checkbox">
+                <span>${escapeHtml(t('optPatch'))}</span>
+              </label>
+              <div class="addon-inputs-row" id="patch-inputs-${escapeHtml(prodId)}" style="display: none;">
+                <input type="text" id="custom-patch-${escapeHtml(prodId)}" placeholder="${escapeHtml(t('customPatchPlaceholder'))}" maxlength="30" style="width:100%;">
+              </div>
+
+              <label class="addon-checkbox-label">
+                <input type="checkbox" id="addon-sponsor-${escapeHtml(prodId)}" data-id="${escapeHtml(prodId)}" class="addon-checkbox">
+                <span>${escapeHtml(t('optFullSponsor'))}</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="config-row">
+            <span class="config-label"><i class="fa-solid fa-calculator" aria-hidden="true"></i> ${escapeHtml(t('qty'))}</span>
+            <div class="qty-control">
+              <button type="button" class="qty-btn btn-minus" data-id="${escapeHtml(prodId)}" aria-label="Diminuir quantidade">-</button>
+              <input type="text" class="qty-val" id="qty-input-${escapeHtml(prodId)}" value="1" readonly aria-label="Quantidade">
+              <button type="button" class="qty-btn btn-plus" data-id="${escapeHtml(prodId)}" aria-label="Aumentar quantidade">+</button>
+            </div>
+          </div>
+
+          <button type="button" class="btn-add-to-cart add-to-cart" data-id="${escapeHtml(prodId)}">
+            <i class="fa-solid fa-cart-plus" aria-hidden="true"></i> ${escapeHtml(t('addToCart'))}
+          </button>
+        </div>
+      </div>
+    `;
+
+      fragment.appendChild(card);
+    });
+
+    productsGrid.appendChild(fragment);
+    renderPagination(filteredProducts.length);
+  }
+
+  function calculateCardPrice(productId) {
+    const typeSelect = document.getElementById(`type-select-${productId}`);
+    const sizeSelect = document.getElementById(`size-select-${productId}`);
+    const chkPerso = document.getElementById(`addon-perso-${productId}`);
+    const chkPatch = document.getElementById(`addon-patch-${productId}`);
+    const chkSponsor = document.getElementById(`addon-sponsor-${productId}`);
+
+    const typeKey = typeSelect ? typeSelect.value : 'fan';
+    const sizeVal = sizeSelect ? sizeSelect.value : 'P (S)';
+
+    let priceUSD = getBaseTypePriceUSD(typeKey);
+    const sizeSurcharge = SIZE_SURCHARGES[sizeVal] || 0;
+    priceUSD += sizeSurcharge;
+
+    let addonsSum = 0;
+    if (chkPerso && chkPerso.checked) addonsSum += ADDON_PRICES.personalization;
+    if (chkPatch && chkPatch.checked) addonsSum += ADDON_PRICES.patch;
+    if (chkSponsor && chkSponsor.checked) addonsSum += ADDON_PRICES.full_sponsor;
+    priceUSD += addonsSum;
+
+    const priceBRL = priceUSD * storeConfig.exchangeRate;
+
+    const usdDisplay = document.getElementById(`card-price-usd-${productId}`);
+    const brlDisplay = document.getElementById(`card-price-brl-${productId}`);
+    const noticeDisplay = document.getElementById(`surcharge-notice-${productId}`);
+
+    if (usdDisplay) usdDisplay.textContent = priceUSD.toFixed(2);
+    if (brlDisplay) brlDisplay.textContent = `≈ R$ ${priceBRL.toFixed(2).replace('.', ',')}`;
+
+    if (noticeDisplay) {
+      const extraTotal = sizeSurcharge + addonsSum;
+      if (extraTotal > 0) {
+        noticeDisplay.textContent = `(+$${extraTotal.toFixed(0)})`;
+        noticeDisplay.style.display = 'inline-block';
+      } else {
+        noticeDisplay.style.display = 'none';
+      }
+    }
+
+    return { priceUSD, priceBRL, sizeSurcharge, addonsSum };
+  }
+
+  // === Paginação ===
+  function renderPagination(totalItems) {
+    paginationContainer.innerHTML = '';
+    const totalPages = Math.ceil(totalItems / ITEMS_PER_PAGE);
+    if (totalPages <= 1) return;
+
+    const prevBtn = document.createElement('button');
+    prevBtn.type = 'button';
+    prevBtn.className = 'page-btn';
+    prevBtn.innerHTML = '<i class="fa-solid fa-chevron-left" aria-hidden="true"></i>';
+    prevBtn.disabled = currentPage === 1;
+    prevBtn.setAttribute('aria-label', 'Página anterior');
+    prevBtn.onclick = () => goToPage(currentPage - 1);
+    paginationContainer.appendChild(prevBtn);
+
+    const startPage = Math.max(1, currentPage - 2);
+    const endPage = Math.min(totalPages, currentPage + 2);
+
+    if (startPage > 1) {
+      const firstBtn = document.createElement('button');
+      firstBtn.type = 'button';
+      firstBtn.className = 'page-btn';
+      firstBtn.textContent = '1';
+      firstBtn.onclick = () => goToPage(1);
+      paginationContainer.appendChild(firstBtn);
+      if (startPage > 2) {
+        const dots = document.createElement('span');
+        dots.className = 'page-btn';
+        dots.textContent = '...';
+        dots.style.border = 'none';
+        paginationContainer.appendChild(dots);
+      }
+    }
+
+    for (let i = startPage; i <= endPage; i++) {
+      const pageBtn = document.createElement('button');
+      pageBtn.type = 'button';
+      pageBtn.className = `page-btn ${i === currentPage ? 'active' : ''}`;
+      pageBtn.textContent = i;
+      pageBtn.onclick = () => goToPage(i);
+      paginationContainer.appendChild(pageBtn);
+    }
+
+    if (endPage < totalPages) {
+      if (endPage < totalPages - 1) {
+        const dots = document.createElement('span');
+        dots.className = 'page-btn';
+        dots.textContent = '...';
+        dots.style.border = 'none';
+        paginationContainer.appendChild(dots);
+      }
+      const lastBtn = document.createElement('button');
+      lastBtn.type = 'button';
+      lastBtn.className = 'page-btn';
+      lastBtn.textContent = totalPages;
+      lastBtn.onclick = () => goToPage(totalPages);
+      paginationContainer.appendChild(lastBtn);
+    }
+
+    const nextBtn = document.createElement('button');
+    nextBtn.type = 'button';
+    nextBtn.className = 'page-btn';
+    nextBtn.innerHTML = '<i class="fa-solid fa-chevron-right" aria-hidden="true"></i>';
+    nextBtn.disabled = currentPage === totalPages;
+    nextBtn.setAttribute('aria-label', 'Próxima página');
+    nextBtn.onclick = () => goToPage(currentPage + 1);
+    paginationContainer.appendChild(nextBtn);
+  }
+
+  function goToPage(page) {
+    currentPage = page;
+    renderProducts();
+    window.scrollTo({ top: 180, behavior: 'smooth' });
+  }
+
+  // === Carrinho ===
+  function addToCart(productId) {
+    const product = allProducts.find(p => String(p.id) === String(productId));
+    if (!product) return;
+
+    const typeSelect = document.getElementById(`type-select-${productId}`);
+    const sizeSelect = document.getElementById(`size-select-${productId}`);
+    const qtyInput = document.getElementById(`qty-input-${productId}`);
+    const chkPerso = document.getElementById(`addon-perso-${productId}`);
+    const chkPatch = document.getElementById(`addon-patch-${productId}`);
+    const chkSponsor = document.getElementById(`addon-sponsor-${productId}`);
+
+    const typeKey = typeSelect ? typeSelect.value : (product.item_type || 'fan');
+    const selectedSize = sizeSelect ? sizeSelect.value : 'P (S)';
+    const quantity = parseInt(qtyInput ? qtyInput.value : 1, 10) || 1;
+
+    const hasPerso = Boolean(chkPerso && chkPerso.checked);
+    const hasPatch = Boolean(chkPatch && chkPatch.checked);
+    const hasSponsor = Boolean(chkSponsor && chkSponsor.checked);
+
+    const customName = hasPerso ? (document.getElementById(`custom-name-${productId}`)?.value.trim() || '') : '';
+    const customNumber = hasPerso ? (document.getElementById(`custom-number-${productId}`)?.value.trim() || '') : '';
+    const customPatch = hasPatch ? (document.getElementById(`custom-patch-${productId}`)?.value.trim() || 'Padrão') : '';
+
+    const { priceUSD, priceBRL, sizeSurcharge } = calculateCardPrice(productId);
+    const customKey = `${typeKey}|${selectedSize}|${hasPerso ? `${customName}:${customNumber}` : ''}|${hasPatch ? customPatch : ''}|${hasSponsor}`;
+
+    const existingIndex = cart.findIndex(item =>
+      String(item.id) === String(productId) && item.customKey === customKey
+    );
+
+    if (existingIndex > -1) {
+      cart[existingIndex].quantity += quantity;
+    } else {
+      cart.push({
+        id: product.id,
+        model: product.model || product.title,
+        typeKey,
+        typeLabel: getTypeLabel(typeKey),
+        size: selectedSize,
+        sizeLabel: getSizeLabel(selectedSize),
+        sizeSurcharge,
+        hasPerso,
+        customName,
+        customNumber,
+        hasPatch,
+        customPatch,
+        hasSponsor,
+        price_usd: priceUSD,
+        price_brl: priceBRL,
+        quantity,
+        image: product.image,
+        yupoo_url: product.yupoo_url,
+        customKey
+      });
+    }
+
+    saveCartToStorage();
+    renderCart();
+
+    const addBtn = document.querySelector(`.btn-add-to-cart[data-id="${productId}"]`);
+    if (addBtn) {
+      addBtn.classList.add('added');
+      addBtn.innerHTML = `<i class="fa-solid fa-check" aria-hidden="true"></i> ${escapeHtml(t('added'))}`;
+      setTimeout(() => {
+        addBtn.classList.remove('added');
+        addBtn.innerHTML = `<i class="fa-solid fa-cart-plus" aria-hidden="true"></i> ${escapeHtml(t('addToCart'))}`;
+      }, 1200);
+    }
+
+    showToast(`"${product.model} (${selectedSize})" ${t('added')}`);
+  }
+
+  function updateShippingProgressUI(totalPieces) {
+    const pct = Math.min(100, Math.round((totalPieces / 5) * 100));
+    if (progressBarFill) progressBarFill.style.width = `${pct}%`;
+    if (progressTargetText) {
+      if (totalPieces >= 5) {
+        progressTargetText.textContent = t('shippingFreeDone');
+      } else {
+        progressTargetText.textContent = t('shippingRemaining', String(5 - totalPieces));
+      }
+    }
+  }
+
+  function renderCart() {
+    updateHeaderRate();
+
+    if (cart.length === 0) {
+      cartItemsContainer.innerHTML = `
+      <div class="empty-cart-state">
+        <i class="fa-solid fa-basket-shopping" aria-hidden="true"></i>
+        <p>${escapeHtml(t('emptyCartTitle'))}</p>
+        <span>${escapeHtml(t('emptyCartDesc'))}</span>
+      </div>
+    `;
+      cartBadge.textContent = '0';
+      if (mobileBadge) mobileBadge.textContent = '0';
+      if (subtotalUsdVal) subtotalUsdVal.textContent = '$ 0.00';
+      subtotalVal.textContent = 'R$ 0,00';
+      if (shippingUsdVal) shippingUsdVal.textContent = '$ 0.00';
+      if (shippingInfoBadge) {
+        shippingInfoBadge.innerHTML = `<i class="fa-solid fa-truck-fast" aria-hidden="true"></i> <span id="shipping-info-text">${escapeHtml(t('shippingRulesInfo'))}</span>`;
+        shippingInfoBadge.classList.remove('free');
+      }
+      if (totalUsdVal) totalUsdVal.textContent = '$ 0.00 USD';
+      totalVal.textContent = 'R$ 0,00';
+      if (mobileTotalVal) mobileTotalVal.textContent = 'R$ 0,00';
+      updateShippingProgressUI(0);
+      btnSendWhatsapp.disabled = true;
+      return;
+    }
+
+    btnSendWhatsapp.disabled = false;
+    let totalPieces = 0;
+    let itemsTotalUSD = 0;
+    const fragment = document.createDocumentFragment();
+
+    cart.forEach((item, index) => {
+      totalPieces += item.quantity;
+      const itemTotalUSD = item.price_usd * item.quantity;
+      const itemTotalBRL = itemTotalUSD * storeConfig.exchangeRate;
+      itemsTotalUSD += itemTotalUSD;
+
+      const row = document.createElement('div');
+      row.className = 'cart-item-row';
+      const imgSrc = item.image
+        ? `/proxy-img?url=${encodeURIComponent(item.image)}`
+        : 'https://placehold.co/100x100?text=Camisa';
+
+      let badgesHtml = '';
+      if (item.hasPerso) {
+        badgesHtml += `<span class="cart-addon-pill"><i class="fa-solid fa-font" aria-hidden="true"></i> ${escapeHtml(item.customName || 'Sem Nome')} #${escapeHtml(item.customNumber || '0')} (+3$)</span>`;
+      }
+      if (item.hasPatch) {
+        badgesHtml += `<span class="cart-addon-pill"><i class="fa-solid fa-shield" aria-hidden="true"></i> Patch: ${escapeHtml(item.customPatch || 'Sim')} (+1$)</span>`;
+      }
+      if (item.hasSponsor) {
+        badgesHtml += `<span class="cart-addon-pill"><i class="fa-solid fa-star" aria-hidden="true"></i> Patrocínio (+5$)</span>`;
+      }
+      if (item.sizeSurcharge > 0) {
+        badgesHtml += `<span class="cart-surcharge-tag">${escapeHtml(t('tamSpecialTag', item.sizeSurcharge.toFixed(0)))}</span>`;
+      }
+
+      row.innerHTML = `
+      <img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(item.model)}" class="cart-item-thumb" referrerpolicy="no-referrer"
+           onerror="this.onerror=null; this.src='https://placehold.co/100x100?text=Camisa';">
+      <div class="cart-item-details">
+        <div class="cart-item-model" title="${escapeHtml(item.model)}">${escapeHtml(item.model)}</div>
+        <div class="cart-item-meta">
+          <span class="cart-item-tag"><strong>${escapeHtml(item.typeLabel || 'Fan')}</strong></span>
+          <span class="cart-item-tag">${escapeHtml(t('waSize'))} <strong>${escapeHtml(item.sizeLabel || item.size)}</strong></span>
+          <span class="cart-item-tag">${escapeHtml(t('waQty'))} <strong>${item.quantity}</strong></span>
+        </div>
+        ${badgesHtml ? `<div class="cart-badges-wrapper">${badgesHtml}</div>` : ''}
+        <div class="cart-item-price">
+          <strong>$ ${itemTotalUSD.toFixed(2)} USD</strong>
+          <span class="cart-item-brl-sub">(≈ R$ ${itemTotalBRL.toFixed(2).replace('.', ',')})</span>
+        </div>
+      </div>
+      <div class="cart-item-actions">
+        <button type="button" class="btn-remove-item" data-index="${index}" title="Remover item" aria-label="Remover ${escapeHtml(item.model)}">
+          <i class="fa-solid fa-trash-can" aria-hidden="true"></i>
+        </button>
+      </div>
+    `;
+      fragment.appendChild(row);
+    });
+
+    cartItemsContainer.innerHTML = '';
+    cartItemsContainer.appendChild(fragment);
+
+    const shippingUSD = calculateShipping(totalPieces);
+    const shippingBRL = shippingUSD * storeConfig.exchangeRate;
+    const grandTotalUSD = itemsTotalUSD + shippingUSD;
+    const grandTotalBRL = grandTotalUSD * storeConfig.exchangeRate;
+    const grandTotalBRLText = `R$ ${grandTotalBRL.toFixed(2).replace('.', ',')}`;
+
+    cartBadge.textContent = String(totalPieces);
+    if (mobileBadge) mobileBadge.textContent = String(totalPieces);
+    if (subtotalUsdVal) subtotalUsdVal.textContent = `$ ${itemsTotalUSD.toFixed(2)}`;
+    subtotalVal.textContent = `R$ ${(itemsTotalUSD * storeConfig.exchangeRate).toFixed(2).replace('.', ',')}`;
+
+    if (shippingUsdVal) {
+      if (shippingUSD === 0) {
+        shippingUsdVal.innerHTML = `<strong style="color: #16a34a;">$ 0.00 (${escapeHtml(t('shippingFree'))})</strong>`;
+      } else {
+        shippingUsdVal.textContent = `$ ${shippingUSD.toFixed(2)} USD (≈ R$ ${shippingBRL.toFixed(2).replace('.', ',')})`;
+      }
+    }
+
+    if (shippingInfoBadge) {
+      if (totalPieces >= 5) {
+        shippingInfoBadge.innerHTML = `<i class="fa-solid fa-truck-fast" aria-hidden="true"></i> <strong style="color: #16a34a;">${escapeHtml(t('shippingFree'))}</strong>`;
+        shippingInfoBadge.classList.add('free');
+      } else {
+        const remaining = 5 - totalPieces;
+        shippingInfoBadge.innerHTML = `<i class="fa-solid fa-truck-fast" aria-hidden="true"></i> <span>${escapeHtml(t('shippingPiecesProgress', String(totalPieces), String(remaining)))}</span>`;
+        shippingInfoBadge.classList.remove('free');
+      }
+    }
+
+    if (totalUsdVal) totalUsdVal.textContent = `$ ${grandTotalUSD.toFixed(2)} USD`;
+    totalVal.textContent = grandTotalBRLText;
+    if (mobileTotalVal) mobileTotalVal.textContent = grandTotalBRLText;
+    updateShippingProgressUI(totalPieces);
+  }
+
+  function removeFromCart(index) {
+    if (index >= 0 && index < cart.length) {
+      const removed = cart.splice(index, 1)[0];
+      saveCartToStorage();
+      renderCart();
+      showToast(`"${removed.model}" ${t('itemRemoved')}`);
+    }
+  }
+
+  function clearCart() {
+    if (cart.length === 0) return;
+    if (confirm(t('confirmClearCart'))) {
+      cart = [];
+      saveCartToStorage();
+      renderCart();
+      showToast(t('cartCleared'));
+    }
+  }
+
+  function saveCartToStorage() {
+    localStorage.setItem('loja_tete_cart', JSON.stringify(cart));
+  }
+
+  function loadCartFromStorage() {
+    try {
+      const saved = localStorage.getItem('loja_tete_cart');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) cart = parsed;
+        renderCart();
+      }
+    } catch (e) {
+      console.error('Falha ao restaurar carrinho:', e);
+    }
+  }
+
+  // === Checkout WhatsApp ===
+  function sendOrderToWhatsApp() {
+    if (cart.length === 0) {
+      alert(t('alertEmptyCart'));
+      return;
+    }
+
+    const customerName = document.getElementById('customer-name').value.trim();
+    const customerAddress = document.getElementById('customer-address').value.trim();
+    const orderNotes = document.getElementById('order-notes').value.trim();
+
+    if (!customerName) {
+      alert(t('alertNameRequired'));
+      document.getElementById('customer-name').focus();
+      return;
+    }
+
+    let totalPieces = 0;
+    let itemsTotalUSD = 0;
+    let itemsText = '';
+
+    cart.forEach((item, idx) => {
+      totalPieces += item.quantity;
+      const itemTotalUSD = item.price_usd * item.quantity;
+      const itemTotalBRL = itemTotalUSD * storeConfig.exchangeRate;
+      itemsTotalUSD += itemTotalUSD;
+
+      itemsText += `${idx + 1}️⃣ *${item.model}*\n`;
+      itemsText += `   👕 ${t('waType')} *${item.typeLabel}*\n`;
+      itemsText += `   📐 ${t('waSize')} *${item.sizeLabel}*`;
+      if (item.sizeSurcharge > 0) itemsText += ` _(+ $${item.sizeSurcharge.toFixed(0)})_`;
+      itemsText += `\n`;
+
+      if (item.hasPerso || item.hasPatch || item.hasSponsor) {
+        itemsText += `   ✨ ${t('waCustomizations')}\n`;
+        if (item.hasPerso) itemsText += `      • Nome: *${item.customName || '-'}* | Nº: *${item.customNumber || '-'}* (+3$)\n`;
+        if (item.hasPatch) itemsText += `      • Patch: *${item.customPatch || 'Padrão'}* (+1$)\n`;
+        if (item.hasSponsor) itemsText += `      • Patrocinador Completo (+5$)\n`;
+      }
+
+      itemsText += `   🔢 ${t('waQty')} *${item.quantity}* un.\n`;
+      itemsText += `   💲 ${t('waUnitPrice')} *$ ${item.price_usd.toFixed(2)} USD* (≈ R$ ${(item.price_usd * storeConfig.exchangeRate).toFixed(2).replace('.', ',')})\n`;
+      itemsText += `   📊 ${t('waSubtotal')} $ ${itemTotalUSD.toFixed(2)} USD (R$ ${itemTotalBRL.toFixed(2).replace('.', ',')})\n`;
+      if (item.yupoo_url) itemsText += `   🔗 Link: ${item.yupoo_url}\n`;
+      itemsText += `\n`;
+    });
+
+    const shippingUSD = calculateShipping(totalPieces);
+    const shippingBRL = shippingUSD * storeConfig.exchangeRate;
+    const grandTotalUSD = itemsTotalUSD + shippingUSD;
+    const grandTotalBRL = grandTotalUSD * storeConfig.exchangeRate;
+
+    const now = new Date();
+    const locale = currentLang === 'zh' ? 'zh-CN' : (currentLang === 'en' ? 'en-US' : 'pt-BR');
+    const dateStr = now.toLocaleDateString(locale) + ' - ' + now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+    const message =
+      `🛍️ *${t('waTitle')} - ${storeConfig.name.toUpperCase()}*
+📅 Data: ${dateStr}
+
+👤 *${t('waCustomerData')}*
+• ${t('waName')} *${customerName}*
+• ${t('waDelivery')} ${customerAddress || 'A combinar / Retirada'}
+${orderNotes ? `• ${t('waNotes')} ${orderNotes}\n` : ''}━━━━━━━━━━━━━━━━━━━
+💱 *${t('waExchangeRate')}* 1 USD = R$ ${storeConfig.exchangeRate.toFixed(2).replace('.', ',')}
+━━━━━━━━━━━━━━━━━━━
+📦 *${t('waItems')}*
+
+${itemsText}━━━━━━━━━━━━━━━━━━━
+📊 *${t('waSubtotalItems')}* $ ${itemsTotalUSD.toFixed(2)} USD (≈ R$ ${(itemsTotalUSD * storeConfig.exchangeRate).toFixed(2).replace('.', ',')})
+🚚 *${t('waShipping')}* ${shippingUSD === 0 ? t('waShippingFree') : `$ ${shippingUSD.toFixed(2)} USD (≈ R$ ${shippingBRL.toFixed(2).replace('.', ',')})`}
+━━━━━━━━━━━━━━━━━━━
+💵 *${t('waTotalUSD')} $ ${grandTotalUSD.toFixed(2)} USD*
+💰 *${t('waTotalBRL')} R$ ${grandTotalBRL.toFixed(2).replace('.', ',')}*
+━━━━━━━━━━━━━━━━━━━
+
+${t('waFooter')}`;
+
+    const whatsappUrl = `https://wa.me/${storeConfig.phone}?text=${encodeURIComponent(message)}`;
+    window.open(whatsappUrl, '_blank', 'noopener,noreferrer');
+    showToast(t('openingWhatsApp'));
+  }
+
+  // === Drawer & Modais ===
+  function setCartDrawerOpen(isOpen) {
+    if (!cartSidebar) return;
+    cartSidebar.classList.toggle('open', isOpen);
+    if (cartBackdrop) cartBackdrop.classList.toggle('active', isOpen);
+    if (cartFloatingBtn) cartFloatingBtn.setAttribute('aria-expanded', String(isOpen));
+  }
+
+  function getFocusableElements(container) {
+    return Array.from(
+      container.querySelectorAll('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [href], [tabindex]:not([tabindex="-1"])')
+    );
+  }
+
+  function openModal(modal, triggerEl = null) {
+    if (!modal) return;
+    lastModalTrigger = triggerEl || document.activeElement;
+    modal.classList.add('active');
+    modal.setAttribute('aria-hidden', 'false');
+    const focusables = getFocusableElements(modal);
+    if (focusables.length > 0) focusables[0].focus();
+  }
+
+  function closeModal(modal) {
+    if (!modal) return;
+    modal.classList.remove('active');
+    modal.setAttribute('aria-hidden', 'true');
+    if (lastModalTrigger && typeof lastModalTrigger.focus === 'function') {
+      lastModalTrigger.focus();
+      lastModalTrigger = null;
+    }
+  }
+
+  // === Event Listeners ===
+  function setupEventListeners() {
+    let debounceTimeout;
+    if (searchInput) {
+      searchInput.addEventListener('input', () => {
+        if (clearSearchBtn) {
+          clearSearchBtn.style.display = searchInput.value ? 'flex' : 'none';
+        }
+        clearTimeout(debounceTimeout);
+        debounceTimeout = setTimeout(applyFilters, 250);
+      });
+    }
+
+    if (clearSearchBtn && searchInput) {
+      clearSearchBtn.addEventListener('click', () => {
+        searchInput.value = '';
+        clearSearchBtn.style.display = 'none';
+        applyFilters();
+        searchInput.focus();
+      });
+    }
+
+    if (categoryChips) {
+      categoryChips.addEventListener('click', (e) => {
+        const chip = e.target.closest('.chip');
+        if (!chip) return;
+        categoryChips.querySelectorAll('.chip').forEach(c => c.classList.remove('active'));
+        chip.classList.add('active');
+        activeCategory = chip.getAttribute('data-filter') || 'all';
+        applyFilters();
+      });
+    }
+
+    document.querySelectorAll('.lang-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        applyLanguage(btn.getAttribute('data-lang'));
+      });
+    });
+
+    productsGrid.addEventListener('change', (e) => {
+      const prodId = e.target.getAttribute('data-id');
+      if (!prodId) return;
+
+      if (e.target.classList.contains('type-select') || e.target.classList.contains('size-select')) {
+        calculateCardPrice(prodId);
+        return;
+      }
+
+      if (e.target.classList.contains('addon-checkbox')) {
+        if (e.target.id === `addon-perso-${prodId}`) {
+          const inputs = document.getElementById(`perso-inputs-${prodId}`);
+          if (inputs) inputs.style.display = e.target.checked ? 'flex' : 'none';
+        }
+        if (e.target.id === `addon-patch-${prodId}`) {
+          const inputs = document.getElementById(`patch-inputs-${prodId}`);
+          if (inputs) inputs.style.display = e.target.checked ? 'block' : 'none';
+        }
+        calculateCardPrice(prodId);
+      }
+    });
+
+    productsGrid.addEventListener('click', (e) => {
+      const addonHeader = e.target.closest('.card-addons-header');
+      if (addonHeader) {
+        const prodId = addonHeader.getAttribute('data-id');
+        const body = document.getElementById(`addons-body-${prodId}`);
+        const icon = document.getElementById(`addon-icon-${prodId}`);
+        if (body) {
+          const isHidden = body.style.display === 'none';
+          body.style.display = isHidden ? 'flex' : 'none';
+          addonHeader.setAttribute('aria-expanded', String(isHidden));
+          if (icon) {
+            icon.className = isHidden
+              ? 'fa-solid fa-chevron-up addon-toggle-icon'
+              : 'fa-solid fa-chevron-down addon-toggle-icon';
+          }
+        }
+        return;
+      }
+
+      const addBtn = e.target.closest('.btn-add-to-cart');
+      if (addBtn) {
+        addToCart(addBtn.getAttribute('data-id'));
+        return;
+      }
+
+      const plusBtn = e.target.closest('.btn-plus');
+      if (plusBtn) {
+        const prodId = plusBtn.getAttribute('data-id');
+        const input = document.getElementById(`qty-input-${prodId}`);
+        if (input) input.value = Math.max(1, parseInt(input.value || '1', 10) + 1);
+        return;
+      }
+
+      const minusBtn = e.target.closest('.btn-minus');
+      if (minusBtn) {
+        const prodId = minusBtn.getAttribute('data-id');
+        const input = document.getElementById(`qty-input-${prodId}`);
+        if (input) input.value = Math.max(1, parseInt(input.value || '1', 10) - 1);
+      }
+    });
+
+    cartItemsContainer.addEventListener('click', (e) => {
+      const removeBtn = e.target.closest('.btn-remove-item');
+      if (removeBtn) {
+        removeFromCart(parseInt(removeBtn.getAttribute('data-index'), 10));
+      }
+    });
+
+    clearCartBtn.addEventListener('click', clearCart);
+    btnSendWhatsapp.addEventListener('click', sendOrderToWhatsApp);
+
+    if (cartFloatingBtn) {
+      cartFloatingBtn.addEventListener('click', () => {
+        setCartDrawerOpen(!cartSidebar.classList.contains('open'));
+      });
+    }
+
+    if (mobileCartScrollBtn) {
+      mobileCartScrollBtn.addEventListener('click', () => setCartDrawerOpen(true));
+    }
+
+    if (closeCartDrawerBtn) {
+      closeCartDrawerBtn.addEventListener('click', () => setCartDrawerOpen(false));
+    }
+
+    if (cartBackdrop) {
+      cartBackdrop.addEventListener('click', () => setCartDrawerOpen(false));
+    }
+
+    if (btnBackToTop) {
+      window.addEventListener('scroll', () => {
+        btnBackToTop.classList.toggle('visible', window.scrollY > 400);
+      }, { passive: true });
+
+      btnBackToTop.addEventListener('click', () => {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      });
+    }
+
+    // Modal e Focus Trap + Tecla Escape
+    if (rateBadgePill) rateBadgePill.addEventListener('click', () => openModal(modalSettings, rateBadgePill));
+    openSettingsBtn.addEventListener('click', () => openModal(modalSettings, openSettingsBtn));
+    closeSettingsModal.addEventListener('click', () => closeModal(modalSettings));
+    cancelSettingsModal.addEventListener('click', () => closeModal(modalSettings));
+    document.getElementById('backdrop-settings').addEventListener('click', () => closeModal(modalSettings));
+    formSettings.addEventListener('submit', saveStoreConfig);
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        if (modalSettings && modalSettings.classList.contains('active')) {
+          closeModal(modalSettings);
+          return;
+        }
+        if (cartSidebar && cartSidebar.classList.contains('open')) {
+          setCartDrawerOpen(false);
+          return;
+        }
+      }
+
+      if (e.key === 'Tab' && modalSettings && modalSettings.classList.contains('active')) {
+        const focusables = getFocusableElements(modalSettings);
+        if (focusables.length === 0) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    });
+  }
+
+  function showToast(message) {
+    toastEl.innerHTML = `<i class="fa-solid fa-circle-check" style="color:#25d366;" aria-hidden="true"></i> <span>${escapeHtml(message)}</span>`;
+    toastEl.classList.add('show');
+    setTimeout(() => {
+      toastEl.classList.remove('show');
+    }, 3500);
+  }
+
+
+===== style.css =====
+:root {
+  --primary: #10b981;
+  --primary-hover: #059669;
+  --primary-dark: #047857;
+  --primary-light: #d1fae5;
+  --whatsapp: #25d366;
+  --whatsapp-hover: #1ebd5b;
+  --whatsapp-dark: #128c7e;
+  --focus-ring: #0066cc;
+
+  --bg-main: #f8fafc;
+  --bg-card: #ffffff;
+  --bg-subtle: #f1f5f9;
+
+  --text-main: #0f172a;
+  --text-muted: #64748b;
+  --text-light: #94a3b8;
+
+  --border: #e2e8f0;
+  --danger: #ef4444;
+  --danger-hover: #dc2626;
+  --warning: #f59e0b;
+
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 16px;
+  --radius-full: 9999px;
+
+  --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.05);
+  --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 0.07), 0 2px 4px -2px rgb(0 0 0 / 0.05);
+  --shadow-lg: 0 10px 15px -3px rgb(0 0 0 / 0.08), 0 4px 6px -4px rgb(0 0 0 / 0.03);
+  --shadow-xl: 0 20px 25px -5px rgb(0 0 0 / 0.1), 0 8px 10px -6px rgb(0 0 0 / 0.05);
+
+  --font: 'Plus Jakarta Sans', 'Noto Sans SC', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: var(--font);
+  background-color: var(--bg-main);
+  color: var(--text-main);
+  line-height: 1.5;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  overflow-x: hidden;
+}
+
+/* Acessibilidade: foco via teclado instantâneo e visível */
+*:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.container {
+  width: 100%;
+  max-width: 1380px;
+  margin: 0 auto;
+  padding: 0 20px;
+}
+
+/* Header */
+.header {
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--border);
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  box-shadow: var(--shadow-sm);
+}
+
+.nav-content {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 72px;
+  gap: 12px;
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-decoration: none;
+  color: inherit;
+  min-width: 0;
+}
+
+.logo-icon {
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  background: linear-gradient(135deg, var(--whatsapp) 0%, var(--primary-dark) 100%);
+  color: white;
+  border-radius: var(--radius-md);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 20px;
+  box-shadow: 0 4px 10px rgba(16, 185, 129, 0.3);
+}
+
+.logo-icon.small {
+  width: 28px;
+  height: 28px;
+  font-size: 13px;
+  border-radius: var(--radius-sm);
+}
+
+.brand h1 {
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -0.5px;
+}
+
+.brand .tagline {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+/* Seletor de Idiomas */
+.lang-selector {
+  display: flex;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 3px;
+  gap: 2px;
+}
+
+.lang-btn {
+  background: transparent;
+  border: none;
+  padding: 5px 9px;
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: background-color 0.2s, color 0.2s, box-shadow 0.2s;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.lang-btn:hover {
+  color: var(--text-main);
+}
+
+.lang-btn.active {
+  background: white;
+  color: var(--text-main);
+  box-shadow: var(--shadow-sm);
+}
+
+.rate-badge {
+  background: #fef3c7;
+  border: 1px solid #fde68a;
+  color: #92400e;
+  padding: 8px 14px;
+  border-radius: var(--radius-md);
+  font-size: 13px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  font-family: inherit;
+  transition: background-color 0.2s, transform 0.2s;
+}
+
+.rate-badge:hover {
+  background: #fde68a;
+  transform: translateY(-1px);
+}
+
+.rate-badge i {
+  color: #d97706;
+}
+
+.pulse-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #16a34a;
+  box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.2);
+}
+
+.btn-icon {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 8px 14px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  font-size: 13px;
+  font-family: inherit;
+  color: var(--text-main);
+  cursor: pointer;
+  transition: background-color 0.2s;
+}
+
+.btn-icon:hover {
+  background: var(--border);
+}
+
+.btn-cart {
+  background: var(--whatsapp);
+  color: white;
+  border: none;
+  border-radius: var(--radius-md);
+  padding: 8px 18px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  font-size: 14px;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background-color 0.2s, transform 0.2s;
+  box-shadow: 0 4px 12px rgba(37, 211, 102, 0.3);
+}
+
+.btn-cart:hover {
+  background: var(--whatsapp-hover);
+  transform: translateY(-1px);
+}
+
+.badge {
+  background: white;
+  color: var(--whatsapp-dark);
+  font-size: 12px;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: var(--radius-full);
+}
+
+/* Hero Banner */
+.hero-banner {
+  padding: 20px 0 10px;
+}
+
+.banner-card {
+  background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+  color: white;
+  padding: 24px 28px;
+  border-radius: var(--radius-lg);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  box-shadow: var(--shadow-md);
+}
+
+.banner-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(16, 185, 129, 0.18);
+  color: #6ee7b7;
+  border: 1px solid rgba(16, 185, 129, 0.35);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: var(--radius-full);
+  margin-bottom: 10px;
+}
+
+.banner-info h2 {
+  font-size: 22px;
+  font-weight: 800;
+  margin-bottom: 6px;
+}
+
+.banner-info p {
+  color: #cbd5e1;
+  font-size: 14px;
+  max-width: 650px;
+}
+
+.banner-perks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.perk-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #e2e8f0;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  padding: 4px 10px;
+  border-radius: var(--radius-full);
+}
+
+.perk-tag i {
+  color: var(--whatsapp);
+}
+
+.banner-stats {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.stat-pill {
+  background: rgba(255, 255, 255, 0.1);
+  backdrop-filter: blur(8px);
+  padding: 10px 16px;
+  border-radius: var(--radius-md);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.stat-pill.highlight {
+  border-color: rgba(37, 211, 102, 0.4);
+  background: rgba(37, 211, 102, 0.12);
+}
+
+.stat-icon-wrap {
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-sm);
+  background: rgba(56, 189, 248, 0.16);
+  color: #38bdf8;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+}
+
+.stat-icon-wrap.wa {
+  background: rgba(37, 211, 102, 0.2);
+  color: var(--whatsapp);
+}
+
+.stat-info-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+}
+
+.stat-lbl {
+  font-size: 11px;
+  color: #cbd5e1;
+  font-weight: 600;
+}
+
+.stat-pill strong {
+  color: white;
+  font-size: 15px;
+}
+
+/* Layout */
+.main-layout {
+  display: grid;
+  grid-template-columns: 1fr 380px;
+  gap: 24px;
+  margin: 16px auto 40px;
+  align-items: start;
+}
+
+/* Produtos Header & Filtros */
+.products-section {
+  min-width: 0;
+}
+
+.section-controls {
+  background: var(--bg-card);
+  padding: 16px 20px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border);
+  margin-bottom: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-shadow: var(--shadow-sm);
+}
+
+.search-row {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+
+.search-box {
+  position: relative;
+  flex: 1;
+}
+
+.search-box .search-icon {
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--text-muted);
+}
+
+.search-box input {
+  width: 100%;
+  padding: 10px 38px 10px 40px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  font-size: 14px;
+  font-family: inherit;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.search-box input:focus {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.15);
+}
+
+.clear-search-btn {
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  background: var(--bg-subtle);
+  border: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  font-size: 16px;
+  line-height: 1;
+  color: var(--text-muted);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.clear-search-btn:hover {
+  background: var(--border);
+  color: var(--text-main);
+}
+
+/* Category Chips */
+.category-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.chip {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  color: var(--text-main);
+  padding: 6px 12px;
+  border-radius: var(--radius-full);
+  font-size: 12px;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: background-color 0.15s, color 0.15s, border-color 0.15s;
+}
+
+.chip:hover {
+  background: var(--border);
+}
+
+.chip.active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: white;
+}
+
+.filter-badge-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.count-badge {
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.verified-seal {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  color: var(--primary-dark);
+}
+
+/* Loading & Errors */
+.catalog-loading,
+.error-msg {
+  grid-column: 1 / -1;
+  text-align: center;
+  padding: 48px 24px;
+  background: white;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  font-weight: 600;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.catalog-loading i {
+  font-size: 28px;
+  color: var(--primary);
+}
+
+.error-msg {
+  color: var(--danger-hover);
+  border-color: #fecaca;
+  background: #fef2f2;
+}
+
+/* Product Cards Grid */
+.products-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 16px;
+}
+
+.product-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  transition: transform 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease;
+  box-shadow: var(--shadow-sm);
+  position: relative;
+}
+
+.product-card:hover {
+  transform: translateY(-4px);
+  box-shadow: var(--shadow-lg);
+  border-color: #cbd5e1;
+}
+
+.product-image-container {
+  width: 100%;
+  height: 220px;
+  background: #f1f5f9;
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.product-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 0.3s;
+}
+
+.product-card:hover .product-img {
+  transform: scale(1.05);
+}
+
+.product-badge-source {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  background: rgba(15, 23, 42, 0.78);
+  backdrop-filter: blur(4px);
+  color: white;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 4px 9px;
+  border-radius: var(--radius-full);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  text-decoration: none;
+}
+
+.product-badge-source:hover {
+  background: rgba(15, 23, 42, 0.95);
+}
+
+.product-body {
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+
+.product-title {
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--text-main);
+  margin-bottom: 8px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  min-height: 38px;
+}
+
+.product-price-container {
+  display: flex;
+  flex-direction: column;
+  margin-bottom: 12px;
+}
+
+.price-usd-main {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+}
+
+.price-usd-main .currency-symbol {
+  font-size: 15px;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.price-usd-main .amount-usd {
+  font-size: 22px;
+  font-weight: 800;
+  color: #0f172a;
+  letter-spacing: -0.5px;
+}
+
+.price-usd-main .currency-tag {
+  font-size: 11px;
+  font-weight: 800;
+  color: #64748b;
+  background: #f1f5f9;
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+
+.price-brl-converted {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--whatsapp-dark);
+}
+
+.surcharge-notice {
+  font-size: 11px;
+  font-weight: 700;
+  color: #ea580c;
+  background: #ffedd5;
+  padding: 1px 6px;
+  border-radius: 4px;
+  margin-left: 4px;
+}
+
+/* Configuração do Item no Card */
+.product-config {
+  background: var(--bg-subtle);
+  border-radius: var(--radius-md);
+  padding: 10px;
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.config-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.config-label {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  letter-spacing: 0.4px;
+  white-space: nowrap;
+}
+
+.type-select,
+.size-select {
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: white;
+  font-size: 12px;
+  font-weight: 600;
+  font-family: inherit;
+  color: var(--text-main);
+  flex: 1;
+  min-width: 0;
+  cursor: pointer;
+}
+
+/* Caixa de Adicionais */
+.card-addons-box {
+  background: white;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  margin: 2px 0;
+}
+
+.card-addons-header {
+  padding: 8px 10px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #475569;
+  background: #f8fafc;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  cursor: pointer;
+  user-select: none;
+  width: 100%;
+  border: none;
+  font-family: inherit;
+}
+
+.card-addons-header:hover {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+
+.addon-toggle-icon {
+  font-size: 10px;
+  color: #94a3b8;
+}
+
+.card-addons-body {
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-top: 1px dashed var(--border);
+  background: #fafafa;
+}
+
+.addon-checkbox-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #334155;
+  cursor: pointer;
+}
+
+.addon-checkbox-label input {
+  cursor: pointer;
+  accent-color: var(--primary);
+  width: 15px;
+  height: 15px;
+}
+
+.addon-inputs-row {
+  display: flex;
+  gap: 6px;
+  margin-top: 2px;
+  margin-left: 22px;
+}
+
+.addon-inputs-row input {
+  padding: 5px 8px;
+  border: 1px solid #cbd5e1;
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  background: white;
+  flex: 1;
+  min-width: 0;
+}
+
+.qty-control {
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: white;
+  overflow: hidden;
+}
+
+.qty-btn {
+  width: 28px;
+  height: 28px;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.qty-btn:hover {
+  background: var(--bg-subtle);
+  color: var(--text-main);
+}
+
+.qty-val {
+  width: 34px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 700;
+  border: none;
+}
+
+.btn-add-to-cart {
+  width: 100%;
+  margin-top: 4px;
+  background: var(--primary);
+  color: white;
+  border: none;
+  padding: 10px;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: background-color 0.2s;
+}
+
+.btn-add-to-cart:hover {
+  background: var(--primary-hover);
+}
+
+.btn-add-to-cart.added {
+  background: var(--whatsapp-dark);
+}
+
+/* Sidebar do Carrinho */
+.cart-backdrop {
+  display: none;
+}
+
+.cart-sidebar {
+  position: sticky;
+  top: 92px;
+}
+
+.cart-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 20px;
+  box-shadow: var(--shadow-md);
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 110px);
+  overflow-y: auto;
+}
+
+.cart-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 12px;
+}
+
+.cart-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cart-title h3 {
+  font-size: 18px;
+  font-weight: 800;
+}
+
+.cart-title i {
+  color: var(--whatsapp);
+  font-size: 20px;
+}
+
+.cart-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.btn-close-drawer {
+  display: none;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-sm);
+  font-size: 20px;
+  line-height: 1;
+  color: var(--text-main);
+  cursor: pointer;
+  align-items: center;
+  justify-content: center;
+}
+
+.btn-text-danger {
+  background: none;
+  border: none;
+  color: var(--danger);
+  font-size: 12px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  transition: background-color 0.15s;
+}
+
+.btn-text-danger:hover {
+  background: #fef2f2;
+}
+
+/* Barra de progresso do frete grátis */
+.shipping-progress-card {
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  border-radius: var(--radius-md);
+  padding: 10px 12px;
+  margin-bottom: 12px;
+}
+
+.progress-labels {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11px;
+  font-weight: 700;
+  color: #166534;
+  margin-bottom: 6px;
+}
+
+.progress-bar-bg {
+  width: 100%;
+  height: 7px;
+  background: #dcfce7;
+  border-radius: var(--radius-full);
+  overflow: hidden;
+}
+
+.progress-bar-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--primary) 0%, var(--whatsapp) 100%);
+  border-radius: var(--radius-full);
+  transition: width 0.3s ease;
+}
+
+/* Lista de Itens do Carrinho */
+.cart-items-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 260px;
+  overflow-y: auto;
+  padding-right: 4px;
+  margin-bottom: 14px;
+}
+
+.empty-cart-state {
+  text-align: center;
+  padding: 24px 10px;
+  color: var(--text-muted);
+}
+
+.empty-cart-state i {
+  font-size: 32px;
+  color: var(--text-light);
+  margin-bottom: 8px;
+}
+
+.empty-cart-state p {
+  font-weight: 700;
+  font-size: 13px;
+  color: var(--text-main);
+}
+
+.empty-cart-state span {
+  font-size: 12px;
+}
+
+.cart-item-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+  background: var(--bg-subtle);
+  border-radius: var(--radius-md);
+}
+
+.cart-item-thumb {
+  width: 48px;
+  height: 48px;
+  border-radius: var(--radius-sm);
+  object-fit: cover;
+  background: #cbd5e1;
+  flex-shrink: 0;
+}
+
+.cart-item-details {
+  flex: 1;
+  min-width: 0;
+}
+
+.cart-item-model {
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-main);
+}
+
+.cart-item-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--text-muted);
+  margin: 3px 0;
+}
+
+.cart-item-tag {
+  background: #e2e8f0;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-weight: 600;
+  color: #334155;
+}
+
+.cart-badges-wrapper {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 4px 0;
+}
+
+.cart-addon-pill {
+  font-size: 10px;
+  font-weight: 700;
+  background: #ffffff;
+  color: #334155;
+  border: 1px solid #e2e8f0;
+  padding: 2px 6px;
+  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.cart-surcharge-tag {
+  font-size: 10px;
+  color: #c2410c;
+  background: #ffedd5;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-weight: 700;
+}
+
+.cart-item-price {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--whatsapp-dark);
+}
+
+.cart-item-brl-sub {
+  font-size: 11px;
+  color: #64748b;
+  font-weight: 600;
+}
+
+.btn-remove-item {
+  background: none;
+  border: none;
+  color: var(--text-light);
+  cursor: pointer;
+  padding: 6px;
+  font-size: 14px;
+  transition: color 0.15s;
+}
+
+.btn-remove-item:hover {
+  color: var(--danger);
+}
+
+/* Formulário de Finalização */
+.order-form {
+  border-top: 1px solid var(--border);
+  padding-top: 14px;
+  margin-bottom: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.order-form h4 {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-main);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.input-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+}
+
+.input-row {
+  display: flex;
+  gap: 12px;
+}
+
+.input-group label {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+}
+
+.input-group input,
+.input-group select,
+.input-group textarea {
+  width: 100%;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-family: inherit;
+  font-size: 13px;
+  color: var(--text-main);
+}
+
+.cart-summary {
+  background: var(--bg-subtle);
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+  margin-bottom: 14px;
+}
+
+.summary-line {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+  color: var(--text-muted);
+  margin-bottom: 4px;
+}
+
+.shipping-line {
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.summary-shipping-info {
+  background: #f0fdf4;
+  border: 1px dashed #86efac;
+  border-radius: var(--radius-sm);
+  padding: 6px 10px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #166534;
+  margin: 8px 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.summary-shipping-info.free {
+  background: #dcfce7;
+  border-color: #22c55e;
+  color: #15803d;
+}
+
+.summary-line.total-line {
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--text-main);
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+}
+
+.total-usd-sub {
+  font-size: 12px;
+  font-weight: 700;
+  color: #64748b;
+}
+
+.summary-line.total-line #total-val {
+  color: var(--whatsapp-dark);
+  font-size: 18px;
+}
+
+/* Botão WhatsApp */
+.btn-whatsapp {
+  width: 100%;
+  background: var(--whatsapp);
+  color: white;
+  border: none;
+  border-radius: var(--radius-md);
+  padding: 14px 20px;
+  font-size: 15px;
+  font-weight: 800;
+  font-family: inherit;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  box-shadow: 0 4px 14px rgba(37, 211, 102, 0.4);
+  transition: background-color 0.2s, transform 0.2s;
+}
+
+.btn-whatsapp:hover:not(:disabled) {
+  background: var(--whatsapp-hover);
+  transform: translateY(-2px);
+}
+
+.btn-whatsapp:disabled {
+  background: #cbd5e1;
+  color: #64748b;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
+}
+
+.btn-whatsapp i {
+  font-size: 20px;
+}
+
+.privacy-note {
+  font-size: 11px;
+  color: var(--text-light);
+  text-align: center;
+  margin-top: 10px;
+}
+
+/* Paginação */
+.pagination-controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 24px;
+  padding: 16px;
+  background: var(--bg-card);
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border);
+}
+
+.page-btn {
+  padding: 8px 14px;
+  border: 1px solid var(--border);
+  background: white;
+  border-radius: var(--radius-sm);
+  font-weight: 700;
+  font-size: 13px;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background-color 0.2s, border-color 0.2s;
+}
+
+.page-btn:hover:not(:disabled) {
+  background: var(--bg-subtle);
+  border-color: var(--text-muted);
+}
+
+.page-btn.active {
+  background: var(--primary);
+  color: white;
+  border-color: var(--primary);
+}
+
+.page-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Modais */
+.modal {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  align-items: center;
+  justify-content: center;
+}
+
+.modal.active {
+  display: flex;
+}
+
+.modal-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.6);
+  backdrop-filter: blur(4px);
+}
+
+.modal-dialog {
+  position: relative;
+  background: white;
+  border-radius: var(--radius-lg);
+  width: 92%;
+  max-width: 520px;
+  max-height: 90vh;
+  overflow-y: auto;
+  box-shadow: var(--shadow-xl);
+  z-index: 10;
+}
+
+.modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 18px 24px;
+  border-bottom: 1px solid var(--border);
+}
+
+.modal-header h3 {
+  font-size: 17px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.btn-close-modal {
+  background: none;
+  border: none;
+  font-size: 24px;
+  color: var(--text-light);
+  cursor: pointer;
+}
+
+.modal-body {
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.btn-primary {
+  background: var(--primary);
+  color: white;
+  border: none;
+  padding: 10px 18px;
+  border-radius: var(--radius-md);
+  font-weight: 700;
+  font-size: 13px;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.btn-primary:hover {
+  background: var(--primary-hover);
+}
+
+.btn-secondary {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  color: var(--text-main);
+  padding: 10px 18px;
+  border-radius: var(--radius-md);
+  font-weight: 600;
+  font-size: 13px;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.helper-text {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+/* Toast */
+.toast {
+  position: fixed;
+  bottom: 24px;
+  right: 24px;
+  background: #0f172a;
+  color: white;
+  padding: 12px 20px;
+  border-radius: var(--radius-md);
+  font-size: 14px;
+  font-weight: 600;
+  box-shadow: var(--shadow-xl);
+  transform: translateY(100px);
+  opacity: 0;
+  pointer-events: none;
+  transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.3s ease;
+  z-index: 2000;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.toast.show {
+  transform: translateY(0);
+  opacity: 1;
+}
+
+/* Barra Flutuante Mobile e Back to Top */
+.mobile-cart-bar {
+  display: none;
+}
+
+.btn-back-to-top {
+  position: fixed;
+  bottom: 24px;
+  left: 24px;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: #0f172a;
+  color: white;
+  border: none;
+  box-shadow: var(--shadow-lg);
+  cursor: pointer;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  z-index: 900;
+}
+
+.btn-back-to-top.visible {
+  display: flex;
+}
+
+/* Footer */
+.footer {
+  margin-top: auto;
+  background: white;
+  border-top: 1px solid var(--border);
+  padding: 20px 0;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.footer-content {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.footer-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-main);
+}
+
+/* Responsivo Tablet & Mobile */
+@media (max-width: 960px) {
+  .main-layout {
+    grid-template-columns: 1fr;
+    margin-bottom: 90px;
+  }
+
+  .cart-backdrop.active {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.55);
+    backdrop-filter: blur(3px);
+    z-index: 1050;
+  }
+
+  .cart-sidebar {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: 420px;
+    max-width: 100%;
+    z-index: 1100;
+    transform: translateX(100%);
+    transition: transform 0.25s ease;
+    pointer-events: none;
+    visibility: hidden;
+  }
+
+  .cart-sidebar.open {
+    transform: translateX(0);
+    pointer-events: auto;
+    visibility: visible;
+  }
+
+  .cart-card {
+    height: 100%;
+    max-height: 100vh;
+    border-radius: 0;
+  }
+
+  .btn-close-drawer {
+    display: inline-flex;
+  }
+
+  .mobile-cart-bar {
+    display: flex;
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    background: white;
+    border-top: 1px solid var(--border);
+    padding: 10px 16px;
+    align-items: center;
+    justify-content: space-between;
+    z-index: 950;
+    box-shadow: 0 -4px 12px rgba(0, 0, 0, 0.08);
+  }
+
+  .mobile-cart-info {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .mobile-cart-qty {
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+
+  .mobile-cart-total {
+    font-size: 15px;
+    font-weight: 800;
+    color: var(--whatsapp-dark);
+  }
+
+  .mobile-cart-btn {
+    background: var(--whatsapp);
+    color: white;
+    border: none;
+    border-radius: var(--radius-md);
+    padding: 10px 16px;
+    font-weight: 700;
+    font-size: 13px;
+    font-family: inherit;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .btn-back-to-top {
+    bottom: 76px;
+    left: 16px;
+  }
+
+  .toast {
+    bottom: 76px;
+    right: 16px;
+  }
+}
+
+@media (max-width: 640px) {
+  .container {
+    padding: 0 14px;
+  }
+
+  .nav-content {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 10px 0;
+  }
+
+  .header-actions {
+    justify-content: space-between;
+    gap: 6px;
+  }
+
+  .btn-icon .settings-label,
+  .btn-cart .cart-label {
+    display: none;
+  }
+
+  .rate-badge {
+    padding: 6px 10px;
+    font-size: 12px;
+  }
+
+  .banner-card {
+    padding: 18px;
+  }
+
+  .banner-info h2 {
+    font-size: 18px;
+  }
+
+  .input-row {
+    flex-direction: column;
+  }
+
+  .cart-sidebar {
+    width: 100%;
+  }
+
+  .products-grid {
+    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+    gap: 12px;
+  }
+
+  .product-image-container {
+    height: 175px;
+  }
+
+  .product-body {
+    padding: 12px;
+  }
+
+  .config-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+  }
+
+  .config-row .qty-control {
+    align-self: flex-start;
+  }
+}
+
+
+===== i18n.js =====
+const i18n = {
+  pt: {
+    siteTitle: "Loja Tetê – Catálogo Premium",
+    tagline: "Catálogo premium – pedidos via WhatsApp",
+    adjustStore: "Configurações",
+    cart: "Carrinho",
+    bannerBadge: "Catálogo 2026/27 Sincronizado com Yupoo",
+    bannerTitle: "Catálogo Premium de Camisas de Time 🔥",
+    bannerDesc: "Selecione modelo, versão, tamanho, customizações e frete. Preço em dólares convertido automaticamente para reais.",
+    perkFreeShipping: "Frete Grátis 5+ Peças",
+    perkWhatsApp: "Atendimento Direto",
+    perkFactoryPrice: "Preço Direto da Fábrica",
+    productsStat: "Produtos",
+    directOrder: "Pedido Direto",
+    searchPlaceholder: "Buscar por time, seleção ou modelo (ex: Real Madrid, Barcelona, Brasil)...",
+    catAll: "Todos",
+    catFan: "👕 Fan ($8)",
+    catPlayer: "⚡ Players ($10)",
+    catRetro: "⏳ Retro ($12)",
+    catKids: "👦 Conjunto Kids ($10)",
+    catLongSleeve: "🥼 Manga Longa ($13)",
+    catTraining: "🏃 Treino ($22)",
+    verifiedProducts: "Produtos 100% verificados",
+    itemsFound: "itens encontrados",
+    noProductsFound: "Nenhum modelo encontrado",
+    tryOtherSearch: "Tente buscar com outros termos.",
+    versionType: "Tipo / Versão",
+    sizeVersion: "Tamanho",
+    qty: "Qtd",
+    addToCart: "Adicionar ao Carrinho",
+    added: "Adicionado!",
+    seeYupoo: "Yupoo",
+    surchargeNotice: "(+$%s adicional)",
+
+    // Personalizações
+    customizationTitle: "Adicionais do Item:",
+    optPersonalization: "🔠 Personalização (Nome + Nº) (+3$)",
+    optPatch: "📌 Patch de Manga (+1$)",
+    optFullSponsor: "📌 Patrocinador Completo (+5$)",
+    customNamePlaceholder: "Nome (Ex: NEYMAR JR)",
+    customNumberPlaceholder: "Nº (Ex: 10)",
+    customPatchPlaceholder: "Qual patch? (Ex: Champions League, Mundial)",
+
+    // Frete
+    shippingTitle: "Cálculo de Frete:",
+    shippingPromoTitle: "Promoção Frete Grátis",
+    shippingFree: "FRETE GRÁTIS! (5+ peças)",
+    shippingRemaining: "Faltam %s peças",
+    shippingFreeDone: "Frete Grátis Liberado!",
+    shippingPiecesProgress: "Peças: %s un. (Faltam %s para Frete Grátis!)",
+    shippingRate: "Frete (%s peças): +$%s USD (≈ R$ %s)",
+    shippingRulesInfo: "Frete: 1 un = 5$ | 2 un = 4$ | 3 un = 3$ | 4 un = 2$ | 5+ un = GRÁTIS!",
+
+    // Carrinho
+    yourCart: "Seu Carrinho",
+    clearCart: "Limpar",
+    viewCart: "Ver Carrinho",
+    piecesLabel: "peças",
+    emptyCartTitle: "Seu carrinho está vazio.",
+    emptyCartDesc: "Selecione produtos, modelo e tamanho para começar!",
+    orderData: "Dados para o Pedido",
+    yourName: "Seu Nome *",
+    namePlaceholder: "Ex: Lucas Ferreira",
+    deliveryAddress: "Endereço de Entrega / Cidade",
+    addressPlaceholder: "Ex: Av. Paulista, 1000 - São Paulo/SP",
+    notes: "Observações / Instruções",
+    notesPlaceholder: "Ex: Entregar à tarde, embalar para presente, etc.",
+    dollarRate: "Cotação do Dólar:",
+    subtotalUSD: "Subtotal Itens (USD):",
+    shippingUSD: "Frete (USD):",
+    shippingBRL: "Frete (BRL):",
+    subtotalBRL: "Subtotal Itens (BRL):",
+    totalToPay: "Total a Pagar:",
+    buyOnWhatsApp: "Comprar e Enviar no WhatsApp",
+    privacyNote: "O pedido será gerado em mensagem pronta com todos os adicionais e frete detalhados direto para o WhatsApp.",
+    configTitle: "Configurações da Loja",
+    whatsAppNumber: "Número de WhatsApp da sua Loja *",
+    storeName: "Nome da Loja",
+    dollarRateInput: "Cotação do Dólar no seu App (R$ por 1 USD) *",
+    dollarRateHelper: "Insira a cotação exata mostrada no app de transferência (ex: Wise, Nomad, Remessa Online, etc.).",
+    defaultPriceUSD: "Preço Padrão Fan (US$)",
+    defaultPriceHelper: "Preço base da versão Fan (padrão: 8.00).",
+    cancel: "Cancelar",
+    saveChanges: "Salvar Alterações",
+    tamSpecialTag: "+$%s Tam Especial",
+    footerText: "Catálogo integrado e sincronizado. Desenvolvido para conversão direta via WhatsApp.",
+    alertEmptyCart: "Seu carrinho está vazio! Adicione ao menos um modelo antes de comprar.",
+    alertNameRequired: "Por favor, informe seu nome para identificação do pedido.",
+    cartCleared: "Carrinho esvaziado.",
+    confirmClearCart: "Tem certeza que deseja limpar todo o carrinho?",
+    itemRemoved: "removido.",
+    openingWhatsApp: "Abrindo WhatsApp com todos os dados do pedido...",
+    catalogError: "Erro ao carregar o catálogo",
+
+    // WhatsApp Format
+    waTitle: "NOVO PEDIDO",
+    waCustomerData: "DADOS DO CLIENTE:",
+    waName: "Nome:",
+    waDelivery: "Endereço/Entrega:",
+    waNotes: "Observações:",
+    waExchangeRate: "COTAÇÃO DO DÓLAR:",
+    waItems: "ITENS DO PEDIDO:",
+    waType: "Versão:",
+    waSize: "Tamanho:",
+    waQty: "Quantidade:",
+    waCustomizations: "Adicionais:",
+    waUnitPrice: "Preço Unitário:",
+    waSubtotal: "Subtotal:",
+    waSubtotalItems: "Subtotal Itens:",
+    waShipping: "Frete:",
+    waShippingFree: "GRÁTIS (Promoção 5+ peças) 🚚💨",
+    waTotalUSD: "TOTAL EM DÓLAR:",
+    waTotalBRL: "TOTAL CONVERTIDO:",
+    waFooter: "Olá! Montei meu pedido pelo catálogo com os modelos e adicionais. Como realizo o pagamento? Aguardo confirmação! ✅",
+
+    types: {
+      fan: "👕 Fan (Torcedor) - $8",
+      player: "👕 Players (Jogador) - $10",
+      fan_long_sleeve: "🥼 Fãs Manga comprida - $11",
+      long_sleeve: "🥼 Manga comprida - $13",
+      retro_long_sleeve: "🥼 Manga comprida retrô - $17",
+      retro: "⏳ Retro - $12",
+      shorts: "🩳 Shorts - $8",
+      training_kit: "🏃🏽 Kit treinamento (camisa+shorts) - $22",
+      tracksuit_full_zip: "🧥 Agasalho zíper completo (blusa+calça) - $40",
+      tracksuit_zip: "🧥 Agasalho com zíper (blusa+calça) - $39",
+      kids: "👦🏽 Conjunto infantil - $10",
+      kids_retro: "👦🏽 Conjunto infantil retrô - $14",
+      nba: "🏀 Regata NBA - $18"
+    },
+
+    sizes: {
+      "P (S)": "P (S)",
+      "M (M)": "M (M)",
+      "G (L)": "G (L)",
+      "GG (XL)": "GG (XL)",
+      "2XL (XG)": "2XL / XG",
+      "3XL": "3XL (+$2 USD)",
+      "4XL": "4XL (+$2 USD)",
+      "Kids (16)": "Infantil 16 (3-4 anos)",
+      "Kids (18)": "Infantil 18 (4-5 anos)",
+      "Kids (20)": "Infantil 20 (5-6 anos)",
+      "Kids (22)": "Infantil 22 (7-8 anos)",
+      "Kids (24)": "Infantil 24 (8-9 anos)",
+      "Kids (26)": "Infantil 26 (10-11 anos)",
+      "Kids (28)": "Infantil 28 (12-13 anos)"
+    }
+  },
+  en: {
+    siteTitle: "Tetê Store - Catalog & WhatsApp Orders",
+    tagline: "Yupoo Catalog • Direct WhatsApp Orders",
+    adjustStore: "Settings",
+    cart: "Cart",
+    bannerBadge: "2026/27 Catalog Synced with Yupoo",
+    bannerTitle: "Official Football Jersey Catalog 🔥",
+    bannerDesc: "Select Model, Version, Size, Custom Add-ons, and Shipping. Prices calculated in USD and converted to BRL!",
+    perkFreeShipping: "Free Shipping 5+ Items",
+    perkWhatsApp: "Direct Support",
+    perkFactoryPrice: "Factory Direct Prices",
+    productsStat: "Products",
+    directOrder: "Direct Order",
+    searchPlaceholder: "Search by team, club or model (e.g. Real Madrid, Barcelona, Brazil)...",
+    catAll: "All",
+    catFan: "👕 Fan ($8)",
+    catPlayer: "⚡ Players ($10)",
+    catRetro: "⏳ Retro ($12)",
+    catKids: "👦 Kids Set ($10)",
+    catLongSleeve: "🥼 Long Sleeve ($13)",
+    catTraining: "🏃 Training ($22)",
+    verifiedProducts: "100% verified products",
+    itemsFound: "items found",
+    noProductsFound: "No models found",
+    tryOtherSearch: "Try searching with other keywords.",
+    versionType: "Type / Version",
+    sizeVersion: "Size",
+    qty: "Qty",
+    addToCart: "Add to Cart",
+    added: "Added!",
+    seeYupoo: "Yupoo",
+    surchargeNotice: "(+$%s extra)",
+
+    customizationTitle: "Item Add-ons:",
+    optPersonalization: "🔠 Custom Name + Number (+3$)",
+    optPatch: "📌 Sleeve Patch (+1$)",
+    optFullSponsor: "📌 Full Sponsor Badge (+5$)",
+    customNamePlaceholder: "Name (e.g. NEYMAR JR)",
+    customNumberPlaceholder: "No. (e.g. 10)",
+    customPatchPlaceholder: "Which patch? (e.g. Champions League)",
+
+    shippingTitle: "Shipping Calculation:",
+    shippingPromoTitle: "Free Shipping Promo",
+    shippingFree: "FREE SHIPPING! (5+ items)",
+    shippingRemaining: "%s items left",
+    shippingFreeDone: "Free Shipping Unlocked!",
+    shippingPiecesProgress: "Items: %s pcs (%s more for Free Shipping!)",
+    shippingRate: "Shipping (%s items): +$%s USD (≈ R$ %s)",
+    shippingRulesInfo: "Shipping: 1 item = $5 | 2 items = $4 | 3 items = $3 | 4 items = $2 | 5+ items = FREE!",
+
+    yourCart: "Your Cart",
+    clearCart: "Clear",
+    viewCart: "View Cart",
+    piecesLabel: "items",
+    emptyCartTitle: "Your cart is empty.",
+    emptyCartDesc: "Select products, size and quantity to start!",
+    orderData: "Order Details",
+    yourName: "Your Name *",
+    namePlaceholder: "e.g. John Doe",
+    deliveryAddress: "Delivery Address / City",
+    addressPlaceholder: "e.g. 123 Main St, New York, NY",
+    notes: "Notes / Special Instructions",
+    notesPlaceholder: "e.g. Gift wrap, delivery instructions, etc.",
+    dollarRate: "Exchange Rate:",
+    subtotalUSD: "Items Subtotal (USD):",
+    shippingUSD: "Shipping (USD):",
+    shippingBRL: "Shipping (BRL):",
+    subtotalBRL: "Items Subtotal (BRL):",
+    totalToPay: "Total to Pay:",
+    buyOnWhatsApp: "Buy & Send via WhatsApp",
+    privacyNote: "Your order will be formatted with all add-ons and shipping details directly to WhatsApp.",
+    configTitle: "Store Settings",
+    whatsAppNumber: "Store WhatsApp Number *",
+    storeName: "Store Name",
+    dollarRateInput: "Dollar Exchange Rate in your App (BRL per 1 USD) *",
+    dollarRateHelper: "Enter the rate from your transfer app (e.g. Wise, Nomad).",
+    defaultPriceUSD: "Default Fan Price in USD ($)",
+    defaultPriceHelper: "Base unit price for Fan jerseys (default: 8.00).",
+    cancel: "Cancel",
+    saveChanges: "Save Changes",
+    tamSpecialTag: "+$%s Special Size",
+    footerText: "Integrated and synchronized catalog. Designed for WhatsApp conversion.",
+    alertEmptyCart: "Your cart is empty! Add at least one item before buying.",
+    alertNameRequired: "Please enter your name to identify the order.",
+    cartCleared: "Cart cleared.",
+    confirmClearCart: "Are you sure you want to clear your cart?",
+    itemRemoved: "removed.",
+    openingWhatsApp: "Opening WhatsApp with order details...",
+    catalogError: "Error loading catalog",
+
+    waTitle: "NEW ORDER",
+    waCustomerData: "CUSTOMER DETAILS:",
+    waName: "Name:",
+    waDelivery: "Address/Delivery:",
+    waNotes: "Notes:",
+    waExchangeRate: "EXCHANGE RATE:",
+    waItems: "ORDER ITEMS:",
+    waType: "Version:",
+    waSize: "Size:",
+    waQty: "Quantity:",
+    waCustomizations: "Add-ons:",
+    waUnitPrice: "Unit Price:",
+    waSubtotal: "Subtotal:",
+    waSubtotalItems: "Items Subtotal:",
+    waShipping: "Shipping:",
+    waShippingFree: "FREE (Promotion 5+ items) 🚚💨",
+    waTotalUSD: "TOTAL IN USD:",
+    waTotalBRL: "TOTAL CONVERTED:",
+    waFooter: "Hello! I placed my order through the catalog with all add-ons and items. How can I pay? Waiting for confirmation! ✅",
+
+    types: {
+      fan: "👕 Fan Version - $8",
+      player: "👕 Player Version - $10",
+      fan_long_sleeve: "🥼 Fan Long Sleeve - $11",
+      long_sleeve: "🥼 Long Sleeve - $13",
+      retro_long_sleeve: "🥼 Retro Long Sleeve - $17",
+      retro: "⏳ Retro Jersey - $12",
+      shorts: "🩳 Shorts - $8",
+      training_kit: "🏃🏽 Training Kit (shirt+shorts) - $22",
+      tracksuit_full_zip: "🧥 Full Zip Tracksuit (jacket+pants) - $40",
+      tracksuit_zip: "🧥 Tracksuit with Zip (jacket+pants) - $39",
+      kids: "👦🏽 Kids Set - $10",
+      kids_retro: "👦🏽 Retro Kids Set - $14",
+      nba: "🏀 NBA Jersey - $18"
+    },
+
+    sizes: {
+      "P (S)": "S",
+      "M (M)": "M",
+      "G (L)": "L",
+      "GG (XL)": "XL",
+      "2XL (XG)": "2XL",
+      "3XL": "3XL (+$2 USD)",
+      "4XL": "4XL (+$2 USD)",
+      "Kids (16)": "Kids 16 (3-4 yrs)",
+      "Kids (18)": "Kids 18 (4-5 yrs)",
+      "Kids (20)": "Kids 20 (5-6 yrs)",
+      "Kids (22)": "Kids 22 (7-8 yrs)",
+      "Kids (24)": "Kids 24 (8-9 yrs)",
+      "Kids (26)": "Kids 26 (10-11 yrs)",
+      "Kids (28)": "Kids 28 (12-13 yrs)"
+    }
+  },
+  zh: {
+    siteTitle: "Tetê 商店 - 目录与 WhatsApp 订单",
+    tagline: "Yupoo 相册目录 • WhatsApp 一键下单",
+    adjustStore: "店铺设置",
+    cart: "购物车",
+    bannerBadge: "2026/27 目录已同步 Yupoo",
+    bannerTitle: "官方球衣精选目录 🔥",
+    bannerDesc: "选择款式、版本、尺码、定制配件与运费。美元计价并自动折合雷亚尔！",
+    perkFreeShipping: "满5件免运费",
+    perkWhatsApp: "官方直连客服",
+    perkFactoryPrice: "工厂直发特价",
+    productsStat: "全部商品",
+    directOrder: "直接下单",
+    searchPlaceholder: "按球队、俱乐部或型号搜索（例如：皇马、巴萨、巴西队）...",
+    catAll: "全部",
+    catFan: "👕 球迷版 ($8)",
+    catPlayer: "⚡ 球员版 ($10)",
+    catRetro: "⏳ 复古版 ($12)",
+    catKids: "👦 儿童套装 ($10)",
+    catLongSleeve: "🥼 长袖 ($13)",
+    catTraining: "🏃 训练服 ($22)",
+    verifiedProducts: "100% 优质正品保证",
+    itemsFound: "个商品",
+    noProductsFound: "未找到相关款式",
+    tryOtherSearch: "请尝试使用其他关键词搜索。",
+    versionType: "版本 / 类型",
+    sizeVersion: "尺码",
+    qty: "数量",
+    addToCart: "加入购物车",
+    added: "已添加！",
+    seeYupoo: "又拍相册",
+    surchargeNotice: "(+$%s 附加费)",
+
+    customizationTitle: "商品附加定制：",
+    optPersonalization: "🔠 姓名+号码定制 (+3$)",
+    optPatch: "📌 袖章 Patch (+1$)",
+    optFullSponsor: "📌 全套赞助商印花 (+5$)",
+    customNamePlaceholder: "印字姓名 (例: NEYMAR JR)",
+    customNumberPlaceholder: "印号 (例: 10)",
+    customPatchPlaceholder: "哪种袖章？ (例: 欧冠章, 世俱杯章)",
+
+    shippingTitle: "运费核算：",
+    shippingPromoTitle: "满5件包邮活动",
+    shippingFree: "满 5 件包邮免运费！",
+    shippingRemaining: "还差 %s 件",
+    shippingFreeDone: "已解锁免运费！",
+    shippingPiecesProgress: "已选 %s 件（还差 %s 件即可免运费！）",
+    shippingRate: "运费 (%s 件): +$%s USD (≈ R$ %s)",
+    shippingRulesInfo: "运费标准：1件=$5 | 2件=$4 | 3件=$3 | 4件=$2 | 5件及以上=免运费！",
+
+    yourCart: "您的购物车",
+    clearCart: "清空",
+    viewCart: "查看购物车",
+    piecesLabel: "件",
+    emptyCartTitle: "购物车为空。",
+    emptyCartDesc: "请选择款式、版本与尺码开始购物！",
+    orderData: "订单收货信息",
+    yourName: "您的姓名 *",
+    namePlaceholder: "例如：张三 / Lucas",
+    deliveryAddress: "收件地址 / 城市",
+    addressPlaceholder: "例如：xx市xx区xx路",
+    notes: "备注 / 特殊要求",
+    notesPlaceholder: "例如：特殊定制说明、送礼包装等",
+    dollarRate: "美元汇率：",
+    subtotalUSD: "商品小计 (USD)：",
+    shippingUSD: "运费 (USD)：",
+    shippingBRL: "运费 (BRL)：",
+    subtotalBRL: "商品小计 (BRL)：",
+    totalToPay: "应付总额：",
+    buyOnWhatsApp: "通过 WhatsApp 提交订单",
+    privacyNote: "订单将包含所有定制配件与运费详情，一键发送至官方 WhatsApp 沟通。",
+    configTitle: "店铺设置",
+    whatsAppNumber: "接收订单的 WhatsApp 号码 *",
+    storeName: "店铺名称",
+    dollarRateInput: "转账汇率 (1 USD 兑换的雷亚尔 R$) *",
+    dollarRateHelper: "请输入转账应用（Wise、Nomad等）当前汇率。",
+    defaultPriceUSD: "球迷版基础单价 ($)",
+    defaultPriceHelper: "球迷版标准单价（默认：8.00）。",
+    cancel: "取消",
+    saveChanges: "保存更改",
+    tamSpecialTag: "+$%s 大码附加",
+    footerText: "目录数据实时同步。专为 WhatsApp 快速成单打造。",
+    alertEmptyCart: "购物车为空！请至少添加一件商品后再下单。",
+    alertNameRequired: "请填写姓名以便核对订单。",
+    cartCleared: "购物车已清空。",
+    confirmClearCart: "确定要清空购物车吗？",
+    itemRemoved: "已移除。",
+    openingWhatsApp: "正在打开 WhatsApp 并加载订单信息...",
+    catalogError: "加载目录出错",
+
+    waTitle: "新订单通知",
+    waCustomerData: "客户信息：",
+    waName: "姓名：",
+    waDelivery: "收件地址：",
+    waNotes: "备注：",
+    waExchangeRate: "适用汇率：",
+    waItems: "订购商品清单：",
+    waType: "版本类型：",
+    waSize: "尺码：",
+    waQty: "数量：",
+    waCustomizations: "附加定制：",
+    waUnitPrice: "单价：",
+    waSubtotal: "小计：",
+    waSubtotalItems: "商品小计：",
+    waShipping: "运费：",
+    waShippingFree: "免运费（满 5 件活动）🚚💨",
+    waTotalUSD: "美元总额：",
+    waTotalBRL: "折合雷亚尔总额：",
+    waFooter: "您好！我已在目录中选好商品及定制配件，请问如何付款？期待确认！✅",
+
+    types: {
+      fan: "👕 球迷版 (Fan) - $8",
+      player: "👕 球员版 (Players) - $10",
+      fan_long_sleeve: "🥼 球迷长袖 (Fan LS) - $11",
+      long_sleeve: "🥼 长袖版 (Long Sleeve) - $13",
+      retro_long_sleeve: "🥼 复古长袖版 (Retro LS) - $17",
+      retro: "⏳ 复古版 (Retro) - $12",
+      shorts: "🩳 球裤 (Shorts) - $8",
+      training_kit: "🏃🏽 训练套装 (短袖+短裤) - $22",
+      tracksuit_full_zip: "🧥 全拉链套装 (外套+长裤) - $40",
+      tracksuit_zip: "🧥 拉链套装 (外套+长裤) - $39",
+      kids: "👦🏽 儿童套装 - $10",
+      kids_retro: "👦🏽 复古儿童套装 - $14",
+      nba: "🏀 NBA 球衣 - $18"
+    },
+
+    sizes: {
+      "P (S)": "S码",
+      "M (M)": "M码",
+      "G (L)": "L码",
+      "GG (XL)": "XL码",
+      "2XL (XG)": "2XL码",
+      "3XL": "3XL码 (+$2 USD)",
+      "4XL": "4XL码 (+$2 USD)",
+      "Kids (16)": "儿童 16码 (3-4岁)",
+      "Kids (18)": "儿童 18码 (4-5岁)",
+      "Kids (20)": "儿童 20码 (5-6岁)",
+      "Kids (22)": "儿童 22码 (7-8岁)",
+      "Kids (24)": "儿童 24码 (8-9岁)",
+      "Kids (26)": "儿童 26码 (10-11岁)",
+      "Kids (28)": "儿童 28码 (12-13岁)"
+    }
+  }
+};
+
+

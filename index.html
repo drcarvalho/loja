@@ -7,6 +7,10 @@
   <title data-i18n="siteTitle">Loja Tetê – Catálogo Premium</title>
   <meta name="description"
     content="Catálogo completo de camisas esportivas com seleção de Modelo, Tamanho, Quantidade, Personalizações e Frete Integrado ao WhatsApp.">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Loja Tetê – Catálogo Premium">
+  <meta property="og:description" content="Catálogo completo de camisas esportivas com frete grátis a partir de 5 peças e pedido direto no WhatsApp.">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2310b981'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' font-size='34'%3E%F0%9F%91%95%3C/text%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link
@@ -31,11 +35,11 @@
       <div class="header-actions">
         <!-- Seletor de Idiomas -->
         <div class="lang-selector" role="group" aria-label="Idioma">
-          <button type="button" class="lang-btn active" data-lang="pt" title="Português" role="button"
+          <button type="button" class="lang-btn active" data-lang="pt" title="Português" aria-pressed="true"
             aria-label="Selecionar idioma Português">🇧🇷 PT</button>
-          <button type="button" class="lang-btn" data-lang="en" title="English" role="button"
+          <button type="button" class="lang-btn" data-lang="en" title="English" aria-pressed="false"
             aria-label="Selecionar idioma English">🇺🇸 EN</button>
-          <button type="button" class="lang-btn" data-lang="zh" title="中文 (Chinese)" role="button"
+          <button type="button" class="lang-btn" data-lang="zh" title="中文 (Chinese)" aria-pressed="false"
             aria-label="Selecionar idioma 中文">🇨🇳 中文</button>
         </div>
 
@@ -124,22 +128,30 @@
 
         <!-- Chips de Categoria Rápida -->
         <div class="category-chips" id="category-chips" role="tablist" aria-label="Filtrar por categoria">
-          <button type="button" class="chip active" data-filter="all" data-i18n="catAll">Todos</button>
-          <button type="button" class="chip" data-filter="fan" data-i18n="catFan">👕 Fan ($8)</button>
-          <button type="button" class="chip" data-filter="player" data-i18n="catPlayer">⚡ Players ($10)</button>
-          <button type="button" class="chip" data-filter="retro" data-i18n="catRetro">⏳ Retro ($12)</button>
-          <button type="button" class="chip" data-filter="kids" data-i18n="catKids">👦 Conjunto Kids ($10)</button>
-          <button type="button" class="chip" data-filter="long_sleeve" data-i18n="catLongSleeve">🥼 Manga Longa
+          <button type="button" class="chip active" role="tab" aria-selected="true" data-filter="all" data-i18n="catAll">Todos</button>
+          <button type="button" class="chip" role="tab" aria-selected="false" data-filter="fan" data-i18n="catFan">👕 Fan ($8)</button>
+          <button type="button" class="chip" role="tab" aria-selected="false" data-filter="player" data-i18n="catPlayer">⚡ Players ($10)</button>
+          <button type="button" class="chip" role="tab" aria-selected="false" data-filter="retro" data-i18n="catRetro">⏳ Retro ($12)</button>
+          <button type="button" class="chip" role="tab" aria-selected="false" data-filter="kids" data-i18n="catKids">👦 Conjunto Kids ($10)</button>
+          <button type="button" class="chip" role="tab" aria-selected="false" data-filter="long_sleeve" data-i18n="catLongSleeve">🥼 Manga Longa
             ($13)</button>
-          <button type="button" class="chip" data-filter="training" data-i18n="catTraining">🏃 Treino ($22)</button>
+          <button type="button" class="chip" role="tab" aria-selected="false" data-filter="training" data-i18n="catTraining">🏃 Treino ($22)</button>
         </div>
 
         <div class="filter-badge-bar">
           <span id="products-count" class="count-badge">Carregando catálogo...</span>
-          <span class="verified-seal">
-            <i class="fa-solid fa-shield-halved" aria-hidden="true"></i>
-            <span data-i18n="verifiedProducts">Produtos 100% verificados</span>
-          </span>
+          <div class="filter-bar-right">
+            <select id="sort-select" class="sort-select" aria-label="Ordenar produtos">
+              <option value="default" data-i18n="sortDefault">Ordenar: Relevância</option>
+              <option value="price_asc" data-i18n="sortPriceAsc">Menor preço</option>
+              <option value="price_desc" data-i18n="sortPriceDesc">Maior preço</option>
+              <option value="alpha" data-i18n="sortAlpha">Nome (A–Z)</option>
+            </select>
+            <span class="verified-seal">
+              <i class="fa-solid fa-shield-halved" aria-hidden="true"></i>
+              <span data-i18n="verifiedProducts">Produtos 100% verificados</span>
+            </span>
+          </div>
         </div>
       </div>
 
@@ -281,7 +293,7 @@
         <div class="input-group">
           <label for="store-phone" data-i18n="whatsAppNumber">Número de WhatsApp da sua Loja *</label>
           <input type="text" id="store-phone" placeholder="Ex: 8615875982936" value="8615875982936" required>
-          <small class="helper-text">DDD + 9 dígitos com DDI 55 (ex: <code>8615875982936</code>).</small>
+          <small class="helper-text">Informe apenas números com DDI (ex: <code>5511999999999</code> ou <code>8615875982936</code>).</small>
         </div>
 
         <div class="input-group">
@@ -310,6 +322,17 @@
               data-i18n="saveChanges">Salvar Alterações</span></button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- Modal: Lightbox de Imagem -->
+  <div class="modal lightbox-modal" id="modal-lightbox" role="dialog" aria-modal="true" aria-labelledby="lightbox-caption"
+    aria-hidden="true">
+    <div class="modal-backdrop" id="backdrop-lightbox"></div>
+    <div class="lightbox-dialog">
+      <button type="button" class="lightbox-close" id="close-lightbox-modal" aria-label="Fechar imagem">&times;</button>
+      <img id="lightbox-img" src="" alt="" referrerpolicy="no-referrer">
+      <div class="lightbox-caption" id="lightbox-caption"></div>
     </div>
   </div>
 

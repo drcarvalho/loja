@@ -1,8 +1,15 @@
+const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+
 export default async function handler(req, res) {
   if (req.method === 'OPTIONS') {
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
     return res.status(204).end();
+  }
+
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    res.setHeader('Allow', 'GET, HEAD, OPTIONS');
+    return res.status(405).json({ error: 'Method Not Allowed' });
   }
 
   let url = req.query?.url;
@@ -42,7 +49,6 @@ export default async function handler(req, res) {
     'Referer': 'https://wanfing.x.yupoo.com/'
   };
 
-  let lastError;
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       const response = await fetch(urlObj.toString(), {
@@ -52,29 +58,42 @@ export default async function handler(req, res) {
       });
 
       if (!response.ok) {
-        return res.status(response.status).json({ error: `Yupoo returned ${response.status}` });
+        return res.status(response.status).json({ error: `Upstream returned ${response.status}` });
       }
 
-      const contentType = response.headers.get('content-type') || 'image/jpeg';
-      res.setHeader('Content-Type', contentType);
+      const rawType = (response.headers.get('content-type') || 'image/jpeg')
+        .split(';')[0]
+        .trim()
+        .toLowerCase();
+
+      if (!rawType.startsWith('image/') || rawType === 'image/svg+xml') {
+        return res.status(415).json({ error: 'Unsupported media type' });
+      }
+
+      const contentLength = Number(response.headers.get('content-length') || 0);
+      if (contentLength > MAX_IMAGE_BYTES) {
+        return res.status(413).json({ error: 'Image too large' });
+      }
+
+      res.setHeader('Content-Type', rawType);
       res.setHeader('Cache-Control', 'public, max-age=604800, s-maxage=604800, stale-while-revalidate=86400');
       res.setHeader('Access-Control-Allow-Origin', '*');
 
       if (req.method === 'HEAD') {
-        const len = response.headers.get('content-length');
-        if (len) res.setHeader('Content-Length', len);
+        if (contentLength) res.setHeader('Content-Length', String(contentLength));
         return res.status(200).end();
       }
 
       const buffer = Buffer.from(await response.arrayBuffer());
+      if (buffer.length > MAX_IMAGE_BYTES) {
+        return res.status(413).json({ error: 'Image too large' });
+      }
+
       return res.status(200).send(buffer);
-    } catch (error) {
-      lastError = error;
+    } catch {
+      // retry once on transient upstream error
     }
   }
 
-  return res.status(502).json({
-    error: 'Failed to proxy image',
-    details: lastError?.message || 'Unknown upstream error'
-  });
+  return res.status(502).json({ error: 'Failed to proxy image' });
 }
