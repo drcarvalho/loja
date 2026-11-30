@@ -50,6 +50,12 @@ _yupoo_cache: "dict[int, tuple[float, list]]" = {}
 _yupoo_cache_lock = threading.Lock()
 YUPOO_CACHE_TTL_SECONDS = 60.0
 
+_rate_cache: "dict[str, object]" = {"ts": 0.0, "payload": None}
+_rate_cache_lock = threading.Lock()
+RATE_CACHE_TTL_SECONDS = 21600.0
+RATE_DEFAULT_SPREAD = 0.25
+RATE_FALLBACK = 5.80
+
 
 def _get_url_lock(url: str) -> threading.Lock:
     with _url_locks_guard:
@@ -229,6 +235,75 @@ class StoreRequestHandler(http.server.SimpleHTTPRequestHandler):
 
     def _handle_request(self, is_head: bool = False):
         parsed = urllib.parse.urlparse(self.path)
+
+        if parsed.path == "/_vercel/insights/script.js":
+            body = b"/* Vercel Analytics local stub */"
+            try:
+                self.send_response(200)
+                self.send_header("Content-Type", "application/javascript; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                if not is_head:
+                    self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            return
+
+        if parsed.path == "/api/rate":
+            now = time.monotonic()
+            with _rate_cache_lock:
+                if _rate_cache["payload"] is not None and (now - float(_rate_cache["ts"])) < RATE_CACHE_TTL_SECONDS:
+                    self.send_json(200, _rate_cache["payload"], send_body=not is_head)
+                    return
+
+            try:
+                spread = float(os.environ.get("RATE_SPREAD", str(RATE_DEFAULT_SPREAD)))
+                if spread < 0:
+                    spread = RATE_DEFAULT_SPREAD
+            except ValueError:
+                spread = RATE_DEFAULT_SPREAD
+
+            base_rate = None
+            source = "fallback"
+            try:
+                _, raw = _fetch_upstream_bytes(
+                    "https://economia.awesomeapi.com.br/json/last/USD-BRL",
+                    headers={"User-Agent": USER_AGENT, "Accept": "application/json"},
+                    retries=1,
+                )
+                data = json.loads(raw.decode("utf-8", errors="replace"))
+                bid = float(data["USDBRL"]["bid"])
+                if bid > 0:
+                    base_rate = bid
+                    source = "awesomeapi"
+            except Exception:
+                try:
+                    _, raw = _fetch_upstream_bytes(
+                        "https://api.frankfurter.app/latest?from=USD&to=BRL",
+                        headers={"User-Agent": USER_AGENT, "Accept": "application/json"},
+                        retries=1,
+                    )
+                    data = json.loads(raw.decode("utf-8", errors="replace"))
+                    brl = float(data["rates"]["BRL"])
+                    if brl > 0:
+                        base_rate = brl
+                        source = "frankfurter"
+                except Exception:
+                    base_rate = None
+
+            final_rate = round(base_rate + spread, 2) if base_rate else RATE_FALLBACK
+            payload = {
+                "rate": final_rate,
+                "baseRate": round(base_rate or RATE_FALLBACK, 4),
+                "spread": round(spread, 2),
+                "source": source,
+                "updatedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            }
+            with _rate_cache_lock:
+                _rate_cache["ts"] = time.monotonic()
+                _rate_cache["payload"] = payload
+            self.send_json(200, payload, send_body=not is_head)
+            return
 
         if parsed.path == "/favicon.ico":
             try:

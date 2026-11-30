@@ -1,15 +1,35 @@
 // ============================================================================
-// Loja Tetê — Aplicação Principal (Vercel + Sync Automático Yupoo)
+// Loja Tetê — Aplicação Principal Profissional v2
 // ============================================================================
 
 let currentLang = localStorage.getItem('store_lang') || 'pt';
 let allProducts = [];
 let filteredProducts = [];
 let cart = [];
+let favorites = new Set();
 let currentPage = 1;
 let activeCategory = 'all';
+let activeLeague = 'all';
 let activeSort = 'default';
+let deepLinkProductId = null;
 const ITEMS_PER_PAGE = 24;
+
+// === Modo Admin (?admin=1 desbloqueia Configurações; ?admin=0 oculta) ===
+function resolveAdminMode() {
+  const params = new URLSearchParams(window.location.search);
+  const flag = params.get('admin');
+  if (flag === '1' || flag === 'true') {
+    sessionStorage.setItem('loja_admin_mode', '1');
+    return true;
+  }
+  if (flag === '0' || flag === 'false') {
+    sessionStorage.removeItem('loja_admin_mode');
+    return false;
+  }
+  return sessionStorage.getItem('loja_admin_mode') === '1';
+}
+
+const isAdminMode = resolveAdminMode();
 
 // === Tabelas de Preços Base em Dólar (US$) ===
 const PRODUCT_TYPE_PRICES = {
@@ -46,6 +66,44 @@ const BASE_SIZES = [
   'Kids (22)', 'Kids (24)', 'Kids (26)', 'Kids (28)'
 ];
 
+// Palavras-chave para filtros rápidos por Liga / Seleção
+const LEAGUE_KEYWORDS = {
+  brasil: [
+    'flamengo', 'palmeiras', 'corinthians', 'sao paulo', 'santos', 'gremio',
+    'internacional', 'vasco', 'botafogo', 'fluminense', 'atletico mineiro',
+    'cruzeiro', 'bahia', 'fortaleza', 'athletico', 'bragantino', 'vitoria', 'sport recife'
+  ],
+  espanha: [
+    'real madrid', 'barcelona', 'atletico madrid', 'sevilla', 'valencia',
+    'real betis', 'betis', 'villarreal', 'athletic bilbao', 'real sociedad',
+    'girona', 'celta', 'espanyol', 'osasuna', 'mallorca', 'deportivo', 'leonesa'
+  ],
+  inglaterra: [
+    'manchester united', 'manchester city', 'man city', 'man utd', 'liverpool',
+    'arsenal', 'chelsea', 'tottenham', 'newcastle', 'aston villa', 'west ham',
+    'everton', 'brighton', 'crystal palace', 'wolves', 'leicester', 'nottingham', 'fulham', 'leeds'
+  ],
+  italia: [
+    'ac milan', 'milan', 'inter milan', 'inter ', 'juventus', 'napoli', 'roma',
+    'lazio', 'atalanta', 'fiorentina', 'bologna', 'torino', 'parma', 'como', 'venezia', 'palermo'
+  ],
+  alemanha: [
+    'bayern', 'dortmund', 'borussia', 'leverkusen', 'rb leipzig', 'leipzig',
+    'frankfurt', 'schalke', 'stuttgart', 'wolfsburg', 'werder', 'hamburg', 'freiburg', 'st pauli'
+  ],
+  franca: [
+    'psg', 'paris saint', 'marseille', 'lyon', 'monaco', 'lille', 'lens',
+    'nice', 'rennes', 'nantes', 'bordeaux', 'saint etienne'
+  ],
+  selecoes: [
+    'brazil', 'brasil', 'argentina', 'france', 'franca', 'england', 'inglaterra',
+    'spain', 'espanha', 'portugal', 'germany', 'alemanha', 'italy', 'italia',
+    'netherlands', 'holland', 'holanda', 'belgium', 'uruguay', 'colombia',
+    'mexico', 'usa', 'japan', 'japao', 'korea', 'croatia', 'morocco',
+    'senegal', 'nigeria', 'chile', 'peru', 'ecuador', 'switzerland', 'denmark', 'sweden'
+  ]
+};
+
 const DEFAULT_WHATSAPP = '8615875982936';
 const savedWhatsapp = localStorage.getItem('store_whatsapp');
 const initialWhatsapp = (!savedWhatsapp || savedWhatsapp === '5511999999999')
@@ -56,7 +114,8 @@ let storeConfig = {
   phone: initialWhatsapp,
   name: localStorage.getItem('store_name') || 'Loja Tetê',
   exchangeRate: parseFloat(localStorage.getItem('store_exchange_rate')) || 5.80,
-  defaultPriceUSD: parseFloat(localStorage.getItem('store_default_price_usd')) || 8.00
+  defaultPriceUSD: parseFloat(localStorage.getItem('store_default_price_usd')) || 8.00,
+  autoRate: localStorage.getItem('store_auto_rate') !== '0'
 };
 
 // === Elementos DOM ===
@@ -64,6 +123,10 @@ const productsGrid = document.getElementById('products-grid');
 const searchInput = document.getElementById('search-input');
 const clearSearchBtn = document.getElementById('clear-search-btn');
 const categoryChips = document.getElementById('category-chips');
+const leagueChips = document.getElementById('league-chips');
+const favCountBadge = document.getElementById('fav-count-badge');
+const deeplinkBanner = document.getElementById('deeplink-banner');
+const btnClearDeeplink = document.getElementById('btn-clear-deeplink');
 const sortSelect = document.getElementById('sort-select');
 const productsCountEl = document.getElementById('products-count');
 const cartItemsContainer = document.getElementById('cart-items');
@@ -80,6 +143,7 @@ const cartExchangeRate = document.getElementById('cart-exchange-rate');
 const headerRateDisplay = document.getElementById('header-rate-display');
 const rateBadgePill = document.getElementById('rate-badge-pill');
 const btnSendWhatsapp = document.getElementById('btn-send-whatsapp');
+const btnCopyOrder = document.getElementById('btn-copy-order');
 const clearCartBtn = document.getElementById('clear-cart-btn');
 const toastEl = document.getElementById('toast');
 const paginationContainer = document.getElementById('pagination-container');
@@ -109,6 +173,13 @@ const storePhoneInput = document.getElementById('store-phone');
 const storeNameInput = document.getElementById('store-name-input');
 const storeExchangeRateInput = document.getElementById('store-exchange-rate-input');
 const storeDefaultPriceInput = document.getElementById('store-default-price-input');
+const storeAutoRateCheckbox = document.getElementById('store-auto-rate-checkbox');
+
+// Modal Size Guide
+const modalSizeGuide = document.getElementById('modal-size-guide');
+const openSizeGuideBtn = document.getElementById('open-size-guide-btn');
+const closeSizeGuideModal = document.getElementById('close-size-guide-modal');
+const backdropSizeGuide = document.getElementById('backdrop-size-guide');
 
 // Modal Lightbox
 const modalLightbox = document.getElementById('modal-lightbox');
@@ -119,6 +190,17 @@ const backdropLightbox = document.getElementById('backdrop-lightbox');
 
 let lastModalTrigger = null;
 let toastTimer = null;
+
+// === Analytics (Vercel Web Analytics - seguro quando ausente) ===
+function trackEvent(eventName, payload = {}) {
+  try {
+    if (typeof window.va === 'function') {
+      window.va('event', { name: eventName, ...payload });
+    }
+  } catch {
+    // ignore analytics errors
+  }
+}
 
 // === Cálculos e Helpers ===
 function normalizeText(str) {
@@ -152,6 +234,11 @@ function getCartItemUnitPriceUSD(item) {
   if (item.hasPatch) addons += ADDON_PRICES.patch;
   if (item.hasSponsor) addons += ADDON_PRICES.full_sponsor;
   return base + sizeSurcharge + addons;
+}
+
+function generateOrderCode() {
+  const num = Math.floor(1000 + Math.random() * 9000);
+  return `#LT-${num}`;
 }
 
 function t(key, ...args) {
@@ -194,17 +281,174 @@ function escapeHtml(text) {
     .replace(/'/g, '&#039;');
 }
 
+async function copyTextToClipboard(text) {
+  if (navigator.clipboard && window.isSecureContext) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // fallback below
+    }
+  }
+  const textarea = document.createElement('textarea');
+  textarea.value = text;
+  textarea.style.position = 'fixed';
+  textarea.style.opacity = '0';
+  document.body.appendChild(textarea);
+  textarea.select();
+  let ok = false;
+  try {
+    ok = document.execCommand('copy');
+  } catch {
+    ok = false;
+  }
+  document.body.removeChild(textarea);
+  return ok;
+}
+
 // === Inicialização ===
 document.addEventListener('DOMContentLoaded', () => {
   const yearEl = document.getElementById('current-year');
   if (yearEl) yearEl.textContent = new Date().getFullYear();
+
+  // Deep link (?produto=<id>)
+  const urlParams = new URLSearchParams(window.location.search);
+  const sharedProd = urlParams.get('produto');
+  if (sharedProd) {
+    deepLinkProductId = sharedProd.trim();
+  }
+
+  applyAdminVisibility();
+  loadFavoritesFromStorage();
   loadCustomerFromStorage();
   applyLanguage(currentLang);
   loadStoreConfig();
   loadCartFromStorage();
+  fetchLiveExchangeRate();
   fetchProducts();
   setupEventListeners();
 });
+
+function applyAdminVisibility() {
+  if (openSettingsBtn) {
+    openSettingsBtn.hidden = !isAdminMode;
+  }
+  if (rateBadgePill) {
+    rateBadgePill.classList.toggle('readonly-rate', !isAdminMode);
+    if (isAdminMode) {
+      rateBadgePill.title = 'Clique para ajustar a cotação do dólar (Modo Admin)';
+    }
+  }
+}
+
+// === Cotação Automática (/api/rate) ===
+async function fetchLiveExchangeRate() {
+  if (!storeConfig.autoRate) return;
+  try {
+    const res = await fetch('/api/rate');
+    if (!res.ok) return;
+    const data = await res.json();
+    const rate = parseFloat(data?.rate);
+    if (Number.isFinite(rate) && rate > 1 && rate !== storeConfig.exchangeRate) {
+      storeConfig.exchangeRate = rate;
+      if (storeExchangeRateInput) storeExchangeRateInput.value = rate.toFixed(2);
+      updateHeaderRate();
+      if (allProducts.length > 0) renderProducts();
+      renderCart();
+    }
+  } catch {
+    // mantém taxa padrão/salva silenciosamente
+  }
+}
+
+// === Favoritos ===
+function loadFavoritesFromStorage() {
+  try {
+    const raw = localStorage.getItem('loja_tete_favorites');
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        favorites = new Set(parsed.map(String));
+      }
+    }
+  } catch {
+    favorites = new Set();
+  }
+  updateFavoritesBadge();
+}
+
+function saveFavoritesToStorage() {
+  try {
+    localStorage.setItem('loja_tete_favorites', JSON.stringify(Array.from(favorites)));
+  } catch {
+    // ignore storage errors
+  }
+  updateFavoritesBadge();
+}
+
+function updateFavoritesBadge() {
+  if (favCountBadge) {
+    favCountBadge.textContent = String(favorites.size);
+  }
+}
+
+function toggleFavorite(productId, btnEl) {
+  const idStr = String(productId);
+  const added = !favorites.has(idStr);
+  if (added) {
+    favorites.add(idStr);
+    showToast(t('favAdded'));
+  } else {
+    favorites.delete(idStr);
+    showToast(t('favRemoved'));
+  }
+  saveFavoritesToStorage();
+
+  if (btnEl) {
+    btnEl.classList.toggle('is-fav', added);
+    btnEl.setAttribute('aria-pressed', String(added));
+    const icon = btnEl.querySelector('i');
+    if (icon) {
+      icon.className = added ? 'fa-solid fa-heart' : 'fa-regular fa-heart';
+    }
+  }
+
+  if (activeCategory === 'favorites') {
+    applyFilters();
+  }
+}
+
+// === Compartilhar Produto (Deep Link) ===
+async function shareProduct(productId) {
+  const product = allProducts.find(p => String(p.id) === String(productId));
+  const shareUrl = `${window.location.origin}${window.location.pathname}?produto=${encodeURIComponent(String(productId))}`;
+  const title = product ? (product.model || product.title) : storeConfig.name;
+
+  trackEvent('share_product', { productId: String(productId) });
+
+  if (navigator.share) {
+    try {
+      await navigator.share({ title, url: shareUrl });
+      return;
+    } catch {
+      // fallback to clipboard
+    }
+  }
+
+  const copied = await copyTextToClipboard(shareUrl);
+  if (copied) {
+    showToast(t('linkCopied'));
+  }
+}
+
+function clearDeepLink() {
+  deepLinkProductId = null;
+  if (deeplinkBanner) deeplinkBanner.hidden = true;
+  const url = new URL(window.location.href);
+  url.searchParams.delete('produto');
+  window.history.replaceState({}, '', url.toString());
+  applyFilters();
+}
 
 // === Persistência dos dados do cliente ===
 function loadCustomerFromStorage() {
@@ -273,12 +517,13 @@ function applyLanguage(lang) {
   renderCart();
 }
 
-// === Configuração da Loja ===
+// === Configuração da Loja (Admin) ===
 function loadStoreConfig() {
   if (storePhoneInput) storePhoneInput.value = storeConfig.phone;
   if (storeNameInput) storeNameInput.value = storeConfig.name;
   if (storeExchangeRateInput) storeExchangeRateInput.value = storeConfig.exchangeRate.toFixed(2);
   if (storeDefaultPriceInput) storeDefaultPriceInput.value = storeConfig.defaultPriceUSD.toFixed(2);
+  if (storeAutoRateCheckbox) storeAutoRateCheckbox.checked = storeConfig.autoRate;
   updateHeaderRate();
 }
 
@@ -302,13 +547,14 @@ function saveStoreConfig(e) {
   storeConfig.name = storeNameInput.value.trim() || 'Loja Tetê';
   storeConfig.exchangeRate = parseFloat(storeExchangeRateInput.value) || 5.80;
   storeConfig.defaultPriceUSD = parseFloat(storeDefaultPriceInput.value) || 8.00;
+  storeConfig.autoRate = storeAutoRateCheckbox ? storeAutoRateCheckbox.checked : true;
 
   localStorage.setItem('store_whatsapp', storeConfig.phone);
   localStorage.setItem('store_name', storeConfig.name);
   localStorage.setItem('store_exchange_rate', storeConfig.exchangeRate);
   localStorage.setItem('store_default_price_usd', storeConfig.defaultPriceUSD);
+  localStorage.setItem('store_auto_rate', storeConfig.autoRate ? '1' : '0');
 
-  // Recalcula preços de itens no carrinho caso o preço base Fan tenha mudado
   cart = cart.map(item => {
     const unitUSD = getCartItemUnitPriceUSD(item);
     return {
@@ -324,6 +570,10 @@ function saveStoreConfig(e) {
   showToast(`Cotação atualizada: 1 USD = R$ ${storeConfig.exchangeRate.toFixed(2).replace('.', ',')}`);
   renderProducts();
   renderCart();
+
+  if (storeConfig.autoRate) {
+    fetchLiveExchangeRate();
+  }
 }
 
 // === Buscar Produtos (products.json + Sync Automático via /api/yupoo) ===
@@ -362,7 +612,6 @@ function mergeCatalogProducts(baseList, liveList) {
 async function fetchProducts() {
   let loadedFromJson = false;
 
-  // 1) Tenta carregar catálogo base (products.json)
   try {
     const localRes = await fetch('/products.json');
     if (localRes.ok) {
@@ -378,7 +627,6 @@ async function fetchProducts() {
     // continua para fallback Yupoo
   }
 
-  // 2) Sincroniza automaticamente com wanfing.x.yupoo.com/categories/3852491 via /api/yupoo
   const liveItems = await fetchYupooProducts();
   if (liveItems.length > 0) {
     if (!loadedFromJson) {
@@ -398,7 +646,6 @@ async function fetchProducts() {
 
   if (loadedFromJson) return;
 
-  // 3) Caso nenhuma fonte responda, exibe mensagem amigável
   if (productsCountEl) productsCountEl.textContent = `0 ${t('itemsFound')}`;
   if (productsGrid) {
     productsGrid.innerHTML = `
@@ -417,9 +664,10 @@ function setupCatalogStats() {
   }
 }
 
-// === Filtros (Busca + Categorias + Ordenação) ===
+// === Filtros (Deep Link + Busca + Categorias + Favoritos + Ligas + Ordenação) ===
 function matchesCategory(prod, cat) {
   if (cat === 'all') return true;
+  if (cat === 'favorites') return favorites.has(String(prod.id));
   const type = prod.item_type || 'fan';
   if (cat === 'long_sleeve') {
     return type === 'long_sleeve' || type === 'fan_long_sleeve' || type === 'retro_long_sleeve';
@@ -433,12 +681,35 @@ function matchesCategory(prod, cat) {
   return type === cat;
 }
 
+function matchesLeague(prod, league) {
+  if (league === 'all') return true;
+  const keywords = LEAGUE_KEYWORDS[league];
+  if (!keywords) return true;
+  const hay = normalizeText(`${prod.model || ''} ${prod.title || ''}`);
+  return keywords.some(kw => hay.includes(kw));
+}
+
 function applyFilters() {
   const query = searchInput ? normalizeText(searchInput.value.trim()) : '';
   currentPage = 1;
 
+  if (deepLinkProductId) {
+    const matched = allProducts.filter(p => String(p.id) === String(deepLinkProductId));
+    if (matched.length > 0) {
+      filteredProducts = matched;
+      if (deeplinkBanner) deeplinkBanner.hidden = false;
+      renderProducts();
+      updateProductsCount();
+      return;
+    }
+    deepLinkProductId = null;
+  }
+
+  if (deeplinkBanner) deeplinkBanner.hidden = true;
+
   filteredProducts = allProducts.filter(p => {
     if (!matchesCategory(p, activeCategory)) return false;
+    if (!matchesLeague(p, activeLeague)) return false;
     if (!query) return true;
     return (
       (p.model && normalizeText(p.model).includes(query)) ||
@@ -487,6 +758,7 @@ function renderProducts() {
 
   pageItems.forEach(prod => {
     const prodId = String(prod.id);
+    const isFav = favorites.has(prodId);
     const card = document.createElement('div');
     card.className = 'product-card';
     card.setAttribute('data-id', prodId);
@@ -512,6 +784,14 @@ function renderProducts() {
 
     card.innerHTML = `
       <div class="product-image-container">
+        <div class="card-floating-actions">
+          <button type="button" class="card-action-icon btn-favorite ${isFav ? 'is-fav' : ''}" data-id="${escapeHtml(prodId)}" aria-pressed="${isFav}" aria-label="${escapeHtml(t('catFavorites'))}" title="${escapeHtml(t('catFavorites'))}">
+            <i class="${isFav ? 'fa-solid' : 'fa-regular'} fa-heart" aria-hidden="true"></i>
+          </button>
+          <button type="button" class="card-action-icon btn-share-product" data-id="${escapeHtml(prodId)}" aria-label="${escapeHtml(t('shareProduct'))}" title="${escapeHtml(t('shareProduct'))}">
+            <i class="fa-solid fa-share-nodes" aria-hidden="true"></i>
+          </button>
+        </div>
         <img
           src="${escapeHtml(imgSrc)}"
           alt="${safeModel}"
@@ -552,7 +832,10 @@ function renderProducts() {
           </div>
 
           <div class="config-row">
-            <span class="config-label"><i class="fa-solid fa-shirt" aria-hidden="true"></i> ${escapeHtml(t('sizeVersion'))}</span>
+            <span class="config-label">
+              <i class="fa-solid fa-shirt" aria-hidden="true"></i> ${escapeHtml(t('sizeVersion'))}
+              <button type="button" class="size-guide-inline-btn" data-open-size-guide="1">${escapeHtml(t('sizeGuideBtn'))}</button>
+            </span>
             <select class="size-select" id="size-select-${escapeHtml(prodId)}" data-id="${escapeHtml(prodId)}" aria-label="${escapeHtml(t('sizeVersion'))}">
               ${sizeOptionsHtml}
             </select>
@@ -785,6 +1068,7 @@ function addToCart(productId) {
 
   saveCartToStorage();
   renderCart();
+  trackEvent('add_to_cart', { type: typeKey, quantity });
 
   const addBtn = document.querySelector(`.btn-add-to-cart[data-id="${productId}"]`);
   if (addBtn) {
@@ -848,10 +1132,12 @@ function renderCart() {
     if (mobileTotalVal) mobileTotalVal.textContent = 'R$ 0,00';
     updateShippingProgressUI(0);
     btnSendWhatsapp.disabled = true;
+    if (btnCopyOrder) btnCopyOrder.disabled = true;
     return;
   }
 
   btnSendWhatsapp.disabled = false;
+  if (btnCopyOrder) btnCopyOrder.disabled = false;
   let totalPieces = 0;
   let itemsTotalUSD = 0;
   const fragment = document.createDocumentFragment();
@@ -990,11 +1276,11 @@ function loadCartFromStorage() {
   }
 }
 
-// === Checkout WhatsApp ===
-function sendOrderToWhatsApp() {
+// === Checkout WhatsApp & Copiar Pedido ===
+function buildWhatsAppOrderMessage() {
   if (cart.length === 0) {
     alert(t('alertEmptyCart'));
-    return;
+    return null;
   }
 
   const customerName = customerNameInput ? customerNameInput.value.trim() : '';
@@ -1004,7 +1290,7 @@ function sendOrderToWhatsApp() {
   if (!customerName) {
     alert(t('alertNameRequired'));
     if (customerNameInput) customerNameInput.focus();
-    return;
+    return null;
   }
 
   saveCustomerToStorage();
@@ -1047,6 +1333,7 @@ function sendOrderToWhatsApp() {
   const shippingBRL = shippingUSD * storeConfig.exchangeRate;
   const grandTotalUSD = itemsTotalUSD + shippingUSD;
   const grandTotalBRL = grandTotalUSD * storeConfig.exchangeRate;
+  const orderCode = generateOrderCode();
 
   const now = new Date();
   const locale = currentLang === 'zh' ? 'zh-CN' : (currentLang === 'en' ? 'en-US' : 'pt-BR');
@@ -1054,6 +1341,7 @@ function sendOrderToWhatsApp() {
 
   const message =
     `🛍️ *${t('waTitle')} - ${storeConfig.name.toUpperCase()}*
+🧾 *${t('waOrderCode')}* ${orderCode}
 📅 Data: ${dateStr}
 
 👤 *${t('waCustomerData')}*
@@ -1074,9 +1362,36 @@ ${itemsText}━━━━━━━━━━━━━━━━━━━
 
 ${t('waFooter')}`;
 
-  const whatsappUrl = `https://wa.me/${storeConfig.phone}?text=${encodeURIComponent(message)}`;
+  return { message, orderCode, totalPieces, grandTotalUSD };
+}
+
+function sendOrderToWhatsApp() {
+  const order = buildWhatsAppOrderMessage();
+  if (!order) return;
+
+  trackEvent('checkout_whatsapp', {
+    orderCode: order.orderCode,
+    pieces: order.totalPieces,
+    totalUSD: Number(order.grandTotalUSD.toFixed(2))
+  });
+
+  const whatsappUrl = `https://wa.me/${storeConfig.phone}?text=${encodeURIComponent(order.message)}`;
   window.open(whatsappUrl, '_blank', 'noopener,noreferrer');
   showToast(t('openingWhatsApp'));
+}
+
+async function copyOrderToClipboard() {
+  const order = buildWhatsAppOrderMessage();
+  if (!order) return;
+
+  const ok = await copyTextToClipboard(order.message);
+  if (ok) {
+    trackEvent('checkout_copy', {
+      orderCode: order.orderCode,
+      pieces: order.totalPieces
+    });
+    showToast(t('orderCopied'));
+  }
 }
 
 // === Drawer & Modais ===
@@ -1129,7 +1444,12 @@ function setupEventListeners() {
         clearSearchBtn.style.display = searchInput.value ? 'flex' : 'none';
       }
       clearTimeout(debounceTimeout);
-      debounceTimeout = setTimeout(applyFilters, 250);
+      debounceTimeout = setTimeout(() => {
+        if (deepLinkProductId) clearDeepLink();
+        else applyFilters();
+        const q = searchInput.value.trim();
+        if (q.length >= 3) trackEvent('search', { query: q.slice(0, 40) });
+      }, 250);
     });
   }
 
@@ -1146,6 +1466,7 @@ function setupEventListeners() {
     categoryChips.addEventListener('click', (e) => {
       const chip = e.target.closest('.chip');
       if (!chip) return;
+      if (deepLinkProductId) deepLinkProductId = null;
       categoryChips.querySelectorAll('.chip').forEach(c => {
         c.classList.remove('active');
         c.setAttribute('aria-selected', 'false');
@@ -1155,6 +1476,22 @@ function setupEventListeners() {
       activeCategory = chip.getAttribute('data-filter') || 'all';
       applyFilters();
     });
+  }
+
+  if (leagueChips) {
+    leagueChips.addEventListener('click', (e) => {
+      const chip = e.target.closest('.league-chip');
+      if (!chip) return;
+      if (deepLinkProductId) deepLinkProductId = null;
+      leagueChips.querySelectorAll('.league-chip').forEach(c => c.classList.remove('active'));
+      chip.classList.add('active');
+      activeLeague = chip.getAttribute('data-league') || 'all';
+      applyFilters();
+    });
+  }
+
+  if (btnClearDeeplink) {
+    btnClearDeeplink.addEventListener('click', clearDeepLink);
   }
 
   if (sortSelect) {
@@ -1172,6 +1509,23 @@ function setupEventListeners() {
       applyLanguage(btn.getAttribute('data-lang'));
     });
   });
+
+  // Abas do Guia de Tamanhos
+  if (modalSizeGuide) {
+    modalSizeGuide.addEventListener('click', (e) => {
+      const tab = e.target.closest('.size-tab');
+      if (!tab) return;
+      const target = tab.getAttribute('data-size-tab');
+      modalSizeGuide.querySelectorAll('.size-tab').forEach(tb => {
+        const isAct = tb === tab;
+        tb.classList.toggle('active', isAct);
+        tb.setAttribute('aria-selected', String(isAct));
+      });
+      modalSizeGuide.querySelectorAll('.size-table-panel').forEach(panel => {
+        panel.classList.toggle('active', panel.id === `size-panel-${target}`);
+      });
+    });
+  }
 
   productsGrid.addEventListener('change', (e) => {
     const prodId = e.target.getAttribute('data-id');
@@ -1196,6 +1550,24 @@ function setupEventListeners() {
   });
 
   productsGrid.addEventListener('click', (e) => {
+    const favBtn = e.target.closest('.btn-favorite');
+    if (favBtn) {
+      toggleFavorite(favBtn.getAttribute('data-id'), favBtn);
+      return;
+    }
+
+    const shareBtn = e.target.closest('.btn-share-product');
+    if (shareBtn) {
+      shareProduct(shareBtn.getAttribute('data-id'));
+      return;
+    }
+
+    const inlineGuideBtn = e.target.closest('[data-open-size-guide]');
+    if (inlineGuideBtn) {
+      openModal(modalSizeGuide, inlineGuideBtn);
+      return;
+    }
+
     const zoomImg = e.target.closest('.product-img');
     if (zoomImg) {
       openLightbox(
@@ -1267,6 +1639,7 @@ function setupEventListeners() {
 
   clearCartBtn.addEventListener('click', clearCart);
   btnSendWhatsapp.addEventListener('click', sendOrderToWhatsApp);
+  if (btnCopyOrder) btnCopyOrder.addEventListener('click', copyOrderToClipboard);
 
   if (cartFloatingBtn) {
     cartFloatingBtn.addEventListener('click', () => {
@@ -1296,14 +1669,24 @@ function setupEventListeners() {
     });
   }
 
-  // Modal Settings & Lightbox + Focus Trap + Tecla Escape
-  if (rateBadgePill) rateBadgePill.addEventListener('click', () => openModal(modalSettings, rateBadgePill));
-  openSettingsBtn.addEventListener('click', () => openModal(modalSettings, openSettingsBtn));
-  closeSettingsModal.addEventListener('click', () => closeModal(modalSettings));
-  cancelSettingsModal.addEventListener('click', () => closeModal(modalSettings));
-  document.getElementById('backdrop-settings').addEventListener('click', () => closeModal(modalSettings));
-  formSettings.addEventListener('submit', saveStoreConfig);
+  // Modal Settings (apenas em ?admin=1)
+  if (rateBadgePill) {
+    rateBadgePill.addEventListener('click', () => {
+      if (isAdminMode) openModal(modalSettings, rateBadgePill);
+    });
+  }
+  if (openSettingsBtn) openSettingsBtn.addEventListener('click', () => openModal(modalSettings, openSettingsBtn));
+  if (closeSettingsModal) closeSettingsModal.addEventListener('click', () => closeModal(modalSettings));
+  if (cancelSettingsModal) cancelSettingsModal.addEventListener('click', () => closeModal(modalSettings));
+  document.getElementById('backdrop-settings')?.addEventListener('click', () => closeModal(modalSettings));
+  if (formSettings) formSettings.addEventListener('submit', saveStoreConfig);
 
+  // Modal Size Guide
+  if (openSizeGuideBtn) openSizeGuideBtn.addEventListener('click', () => openModal(modalSizeGuide, openSizeGuideBtn));
+  if (closeSizeGuideModal) closeSizeGuideModal.addEventListener('click', () => closeModal(modalSizeGuide));
+  if (backdropSizeGuide) backdropSizeGuide.addEventListener('click', () => closeModal(modalSizeGuide));
+
+  // Modal Lightbox
   if (closeLightboxModal) closeLightboxModal.addEventListener('click', () => closeModal(modalLightbox));
   if (backdropLightbox) backdropLightbox.addEventListener('click', () => closeModal(modalLightbox));
 
@@ -1311,6 +1694,10 @@ function setupEventListeners() {
     if (e.key === 'Escape') {
       if (modalLightbox && modalLightbox.classList.contains('active')) {
         closeModal(modalLightbox);
+        return;
+      }
+      if (modalSizeGuide && modalSizeGuide.classList.contains('active')) {
+        closeModal(modalSizeGuide);
         return;
       }
       if (modalSettings && modalSettings.classList.contains('active')) {
@@ -1323,8 +1710,9 @@ function setupEventListeners() {
       }
     }
 
-    if (e.key === 'Tab' && modalSettings && modalSettings.classList.contains('active')) {
-      const focusables = getFocusableElements(modalSettings);
+    const activeModal = [modalSettings, modalSizeGuide].find(m => m && m.classList.contains('active'));
+    if (e.key === 'Tab' && activeModal) {
+      const focusables = getFocusableElements(activeModal);
       if (focusables.length === 0) return;
       const first = focusables[0];
       const last = focusables[focusables.length - 1];

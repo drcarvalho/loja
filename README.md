@@ -1,39 +1,39 @@
-# 🛍️ Loja Tetê – Catálogo Premium & Pedidos via WhatsApp
+# 🛍️ Loja Tetê – Catálogo Premium & Pedidos via WhatsApp (v2 Profissional)
 
-Catálogo completo de camisas e kits esportivos com base em `products.json` (1.888 itens), sincronização automática com o Yupoo (`wanfing.x.yupoo.com/categories/3852491`), seleção de **Versão/Tipo, Tamanho, Quantidade e Adicionais**, ordenação, zoom de imagem (lightbox), cálculo automático de frete regressivo (grátis a partir de 5 peças), conversão USD → BRL configurável, suporte multilíngue (**PT / EN / 中文**) e envio direto formatado para o **WhatsApp**.
-
----
-
-## 🚀 Publicação na Vercel
-
-### Opção 1: Via GitHub (Automática)
-```bash
-git add -A
-git commit -m "chore: improve security, UX, i18n, cart controls and performance"
-git push origin main
-```
-
-### Opção 2: Via Vercel CLI
-```bash
-npx vercel --prod
-```
+Catálogo completo de camisas esportivas (1.888+ itens) com sincronização automática com o Yupoo, conversão automática de dólar (`/api/rate`), Guia de Tamanhos, Favoritos, Filtros por Liga/Seleção, Links diretos por produto (`?produto=ID`), número de pedido (`#LT-XXXX`), botão Copiar Pedido, FAQ, suporte multilíngue (**PT / EN / 中文**) e envio direto formatado para o **WhatsApp**.
 
 ---
 
-## 🧪 Rodando Localmente e Executando Testes E2E
+## 🔐 Modo Administrador (`?admin=1`)
 
-```bash
-# Subir servidor local (porta 8080)
-npm start
-
-# Rodar suite Playwright E2E (Chromium + Firefox)
-npm test
-```
+Para evitar que clientes alterem o número de WhatsApp, cotação ou preço base, o botão **Configurações** fica oculto por padrão.
+- Para abrir o painel de configurações, acesse: `https://sua-loja.vercel.app/?admin=1`
+- Para sair do modo admin: `https://sua-loja.vercel.app/?admin=0`
 
 ---
 
-## ⚙️ Principais Melhorias Aplicadas
+## 💱 Cotação Automática do Dólar (`/api/rate`)
 
-- **Segurança (`api/proxy-img.js`, `api/yupoo.js`, `server.py`, `vercel.json`)**: validação de métodos HTTP (`405`), validação de MIME `image/*` bloqueando SVG (`415`), limite de 10 MB por imagem (`413`), remoção de vazamento de erros internos em respostas `502`, sanitização de tags HTML nos títulos do Yupoo, remoção do arquivo residual `api/index.html` e headers de cache/segurança.
-- **Carrinho & UX (`app.js`, `style.css`, `index.html`, `i18n.js`)**: botões `-`/`+` dentro do carrinho, atualização dinâmica de idioma e preço Fan no carrinho, busca sem sensibilidade a acentos, ordenação por relevância/preço/nome, zoom de foto (lightbox), persistência de nome/endereço do cliente no `localStorage` e correção do timer do toast.
-- **Performance & SEO**: `products.json` minificado (~21% menor), favicon SVG inline, meta tags Open Graph para preview no WhatsApp, WAI-ARIA corrigido e suite E2E Playwright em `qa/playwright/tests/store.spec.ts`.
+A função serverless `api/rate.js` busca automaticamente a cotação USD→BRL (AwesomeAPI com fallback para Frankfurter), aplica o spread padrão de `R$ 0,25` e mantém cache CDN de 6 horas.
+- Para ajustar a margem na Vercel, defina a variável de ambiente `RATE_SPREAD` (ex: `0.30`).
+
+---
+
+## 🤖 Atualização Automática do Catálogo (GitHub Actions)
+
+O workflow `.github/workflows/sync-yupoo.yml` executa `scripts/sync_yupoo.py` toda segunda-feira às 06:00 UTC (ou manualmente na aba **Actions** do GitHub) para sincronizar novos álbuns do Yupoo no `products.json`.
+
+---
+
+## 📊 Métricas (Vercel Web Analytics)
+
+O script `/_vercel/insights/script.js` e eventos de conversão (`add_to_cart`, `checkout_whatsapp`, `checkout_copy`, `share_product`, `search`) já estão integrados. Basta ativar **Web Analytics** no painel da Vercel (gratuito).
+
+---
+
+## 🚀 Deploy & Testes Locais
+
+```bash
+npm start   # servidor local em http://localhost:8080
+npm test    # suite E2E Playwright
+```

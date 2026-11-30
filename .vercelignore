@@ -2,9 +2,10 @@ node_modules
 test-results
 playwright-report
 qa
+scripts
+.github
 playwright.config.ts
 server.py
 __pycache__
 *.pyc
 .git
-

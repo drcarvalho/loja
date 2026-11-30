@@ -10,6 +10,13 @@
   <meta property="og:type" content="website">
   <meta property="og:title" content="Loja Tetê – Catálogo Premium">
   <meta property="og:description" content="Catálogo completo de camisas esportivas com frete grátis a partir de 5 peças e pedido direto no WhatsApp.">
+  <meta property="og:image" content="/og-image.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Loja Tetê – Catálogo Premium">
+  <meta name="twitter:description" content="Catálogo completo de camisas esportivas com frete grátis a partir de 5 peças e pedido direto no WhatsApp.">
+  <meta name="twitter:image" content="/og-image.png">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2310b981'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' font-size='34'%3E%F0%9F%91%95%3C/text%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -43,15 +50,21 @@
             aria-label="Selecionar idioma 中文">🇨🇳 中文</button>
         </div>
 
-        <!-- Badge de Cotação Interativa -->
-        <button type="button" class="rate-badge" id="rate-badge-pill" title="Clique para ajustar a cotação do dólar"
-          aria-label="Ajustar cotação do dólar">
+        <!-- Badge de Cotação (interativo apenas em ?admin=1) -->
+        <button type="button" class="rate-badge readonly-rate" id="rate-badge-pill" title="Cotação do dólar aplicada"
+          aria-label="Cotação do dólar">
           <span class="pulse-dot" aria-hidden="true"></span>
           <i class="fa-solid fa-coins" aria-hidden="true"></i>
           <span>1 USD = R$ <strong id="header-rate-display">5,80</strong></span>
         </button>
 
-        <button type="button" id="open-settings-btn" class="btn-icon" title="Configurar WhatsApp, Dólar e Cotação"
+        <button type="button" id="open-size-guide-btn" class="btn-icon" title="Abrir Guia de Tamanhos"
+          aria-label="Guia de Tamanhos">
+          <i class="fa-solid fa-ruler-combined" aria-hidden="true"></i>
+          <span class="settings-label" data-i18n="sizeGuideBtn">Guia de Tamanhos</span>
+        </button>
+
+        <button type="button" id="open-settings-btn" class="btn-icon admin-only" hidden title="Configurar WhatsApp, Dólar e Cotação (Admin)"
           aria-label="Configurações da Loja">
           <i class="fa-solid fa-sliders" aria-hidden="true"></i>
           <span class="settings-label" data-i18n="adjustStore">Configurações</span>
@@ -136,6 +149,25 @@
           <button type="button" class="chip" role="tab" aria-selected="false" data-filter="long_sleeve" data-i18n="catLongSleeve">🥼 Manga Longa
             ($13)</button>
           <button type="button" class="chip" role="tab" aria-selected="false" data-filter="training" data-i18n="catTraining">🏃 Treino ($22)</button>
+          <button type="button" class="chip chip-favorites" role="tab" aria-selected="false" data-filter="favorites" id="chip-favorites">❤️ <span data-i18n="catFavorites">Favoritos</span> (<span id="fav-count-badge">0</span>)</button>
+        </div>
+
+        <!-- Filtros Rápidos por Liga / Seleções -->
+        <div class="league-chips" id="league-chips" role="group" aria-label="Filtrar por liga ou seleção">
+          <button type="button" class="league-chip active" data-league="all" data-i18n="leagueAll">Todas Ligas</button>
+          <button type="button" class="league-chip" data-league="brasil" data-i18n="leagueBrazil">🇧🇷 Brasileirão</button>
+          <button type="button" class="league-chip" data-league="espanha" data-i18n="leagueSpain">🇪🇸 Espanha</button>
+          <button type="button" class="league-chip" data-league="inglaterra" data-i18n="leagueEngland">🏴󠁧󠁢󠁥󠁮󠁧󠁿 Inglaterra</button>
+          <button type="button" class="league-chip" data-league="italia" data-i18n="leagueItaly">🇮🇹 Itália</button>
+          <button type="button" class="league-chip" data-league="alemanha" data-i18n="leagueGermany">🇩🇪 Alemanha</button>
+          <button type="button" class="league-chip" data-league="franca" data-i18n="leagueFrance">🇫🇷 França</button>
+          <button type="button" class="league-chip" data-league="selecoes" data-i18n="leagueNational">🌍 Seleções</button>
+        </div>
+
+        <!-- Banner de Produto Compartilhado (Deep Link ?produto=ID) -->
+        <div id="deeplink-banner" class="deeplink-banner" hidden>
+          <span><i class="fa-solid fa-link" aria-hidden="true"></i> <span data-i18n="deepLinkBannerText">Visualizando produto compartilhado</span></span>
+          <button type="button" id="btn-clear-deeplink" class="btn-clear-deeplink" data-i18n="showFullCatalog">Ver catálogo completo</button>
         </div>
 
         <div class="filter-badge-bar">
@@ -265,10 +297,15 @@
           </div>
         </div>
 
-        <!-- Botão Finalizar no WhatsApp -->
+        <!-- Botões de Checkout -->
         <button type="button" id="btn-send-whatsapp" class="btn-whatsapp" disabled>
           <i class="fa-brands fa-whatsapp" aria-hidden="true"></i>
           <span data-i18n="buyOnWhatsApp">Comprar e Enviar no WhatsApp</span>
+        </button>
+
+        <button type="button" id="btn-copy-order" class="btn-copy-order" disabled>
+          <i class="fa-regular fa-copy" aria-hidden="true"></i>
+          <span data-i18n="copyOrderBtn">Copiar Pedido (Texto)</span>
         </button>
 
         <p class="privacy-note" data-i18n="privacyNote">
@@ -316,6 +353,14 @@
           </div>
         </div>
 
+        <div class="input-group">
+          <label class="checkbox-inline-label">
+            <input type="checkbox" id="store-auto-rate-checkbox" checked>
+            <span data-i18n="autoRateLabel">Usar cotação automática do dólar (/api/rate)</span>
+          </label>
+          <small class="helper-text" data-i18n="autoRateHelper">Atualiza o dólar automaticamente a cada 6 horas com margem configurada.</small>
+        </div>
+
         <div class="modal-actions">
           <button type="button" class="btn-secondary" id="cancel-settings-modal" data-i18n="cancel">Cancelar</button>
           <button type="submit" class="btn-primary"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> <span
@@ -356,6 +401,158 @@
     <i class="fa-solid fa-arrow-up" aria-hidden="true"></i>
   </button>
 
+  <!-- Modal: Guia de Tamanhos -->
+  <div class="modal" id="modal-size-guide" role="dialog" aria-modal="true" aria-labelledby="size-guide-title"
+    aria-hidden="true">
+    <div class="modal-backdrop" id="backdrop-size-guide"></div>
+    <div class="modal-dialog modal-dialog-wide">
+      <div class="modal-header">
+        <h3 id="size-guide-title"><i class="fa-solid fa-ruler-combined" aria-hidden="true"></i> <span
+            data-i18n="sizeGuideTitle">Guia de Tamanhos (cm)</span></h3>
+        <button type="button" class="btn-close-modal" id="close-size-guide-modal"
+          aria-label="Fechar guia de tamanhos">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="size-guide-tip">
+          <i class="fa-solid fa-circle-info" aria-hidden="true"></i>
+          <span data-i18n="sizeGuideNote">Dica: a versão Player (Jogador) tem modelagem mais justa ao corpo. Se preferir caimento solto, escolha 1 tamanho acima.</span>
+        </div>
+
+        <div class="size-tabs" role="tablist">
+          <button type="button" class="size-tab active" role="tab" aria-selected="true" data-size-tab="fan" data-i18n="sizeTabFan">Fan (Torcedor)</button>
+          <button type="button" class="size-tab" role="tab" aria-selected="false" data-size-tab="player" data-i18n="sizeTabPlayer">Player (Jogador)</button>
+          <button type="button" class="size-tab" role="tab" aria-selected="false" data-size-tab="kids" data-i18n="sizeTabKids">Kids (Infantil)</button>
+        </div>
+
+        <div class="size-table-panel active" id="size-panel-fan">
+          <table class="size-table">
+            <thead>
+              <tr>
+                <th data-i18n="sizeColSize">Tamanho</th>
+                <th data-i18n="sizeColWidth">Largura (cm)</th>
+                <th data-i18n="sizeColLength">Comprimento (cm)</th>
+                <th data-i18n="sizeColHeight">Altura Rec.</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td><strong>P (S)</strong></td><td>50 – 52</td><td>70 – 72</td><td>1,65 – 1,72 m</td></tr>
+              <tr><td><strong>M (M)</strong></td><td>53 – 55</td><td>73 – 75</td><td>1,72 – 1,78 m</td></tr>
+              <tr><td><strong>G (L)</strong></td><td>56 – 58</td><td>76 – 78</td><td>1,78 – 1,84 m</td></tr>
+              <tr><td><strong>GG (XL)</strong></td><td>59 – 61</td><td>79 – 81</td><td>1,84 – 1,90 m</td></tr>
+              <tr><td><strong>2XL (XG)</strong></td><td>62 – 64</td><td>82 – 84</td><td>1,90 – 1,95 m</td></tr>
+              <tr><td><strong>3XL (+$2)</strong></td><td>65 – 67</td><td>84 – 86</td><td>1,95+ m</td></tr>
+              <tr><td><strong>4XL (+$2)</strong></td><td>68 – 70</td><td>86 – 88</td><td>1,98+ m</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="size-table-panel" id="size-panel-player">
+          <table class="size-table">
+            <thead>
+              <tr>
+                <th data-i18n="sizeColSize">Tamanho</th>
+                <th data-i18n="sizeColWidth">Largura (cm)</th>
+                <th data-i18n="sizeColLength">Comprimento (cm)</th>
+                <th data-i18n="sizeColHeight">Altura Rec.</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td><strong>P (S)</strong></td><td>47 – 49</td><td>69 – 71</td><td>1,63 – 1,70 m</td></tr>
+              <tr><td><strong>M (M)</strong></td><td>50 – 52</td><td>72 – 74</td><td>1,70 – 1,76 m</td></tr>
+              <tr><td><strong>G (L)</strong></td><td>53 – 55</td><td>74 – 76</td><td>1,76 – 1,82 m</td></tr>
+              <tr><td><strong>GG (XL)</strong></td><td>56 – 58</td><td>77 – 79</td><td>1,82 – 1,88 m</td></tr>
+              <tr><td><strong>2XL (XG)</strong></td><td>59 – 61</td><td>80 – 82</td><td>1,88 – 1,93 m</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="size-table-panel" id="size-panel-kids">
+          <table class="size-table">
+            <thead>
+              <tr>
+                <th data-i18n="sizeColSize">Tamanho</th>
+                <th data-i18n="sizeColWidth">Largura (cm)</th>
+                <th data-i18n="sizeColLength">Comprimento (cm)</th>
+                <th data-i18n="sizeColHeight">Altura Rec.</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td><strong>Kids (16)</strong></td><td>35</td><td>44</td><td>95 – 105 cm (2–3 anos)</td></tr>
+              <tr><td><strong>Kids (18)</strong></td><td>37</td><td>47</td><td>105 – 115 cm (4–5 anos)</td></tr>
+              <tr><td><strong>Kids (20)</strong></td><td>39</td><td>50</td><td>115 – 125 cm (5–6 anos)</td></tr>
+              <tr><td><strong>Kids (22)</strong></td><td>41</td><td>53</td><td>125 – 135 cm (7–8 anos)</td></tr>
+              <tr><td><strong>Kids (24)</strong></td><td>43</td><td>56</td><td>135 – 145 cm (8–9 anos)</td></tr>
+              <tr><td><strong>Kids (26)</strong></td><td>45</td><td>59</td><td>145 – 155 cm (10–11 anos)</td></tr>
+              <tr><td><strong>Kids (28)</strong></td><td>47</td><td>62</td><td>155 – 162 cm (12–13 anos)</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Seção de Confiança & FAQ -->
+  <section class="trust-faq-section" aria-label="Informações e Dúvidas Frequentes">
+    <div class="container">
+      <div class="trust-grid">
+        <div class="trust-card">
+          <i class="fa-solid fa-truck-fast" aria-hidden="true"></i>
+          <div>
+            <strong data-i18n="trustShipTitle">Envio com Rastreio</strong>
+            <p data-i18n="trustShipDesc">Código de rastreamento enviado assim que postado.</p>
+          </div>
+        </div>
+        <div class="trust-card">
+          <i class="fa-solid fa-shield-halved" aria-hidden="true"></i>
+          <div>
+            <strong data-i18n="trustPayTitle">Pagamento Facilitado</strong>
+            <p data-i18n="trustPayDesc">Aceitamos Pix e Cartão diretamente no atendimento.</p>
+          </div>
+        </div>
+        <div class="trust-card">
+          <i class="fa-solid fa-award" aria-hidden="true"></i>
+          <div>
+            <strong data-i18n="trustQualTitle">Qualidade Premium</strong>
+            <p data-i18n="trustQualDesc">Tecido respirável, escudos bordados/silk de alta definição.</p>
+          </div>
+        </div>
+        <div class="trust-card">
+          <i class="fa-brands fa-whatsapp" aria-hidden="true"></i>
+          <div>
+            <strong data-i18n="trustWaTitle">Suporte no WhatsApp</strong>
+            <p data-i18n="trustWaDesc">Atendimento humano para tirar dúvidas antes de fechar.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="faq-box">
+        <h3><i class="fa-solid fa-circle-question" aria-hidden="true"></i> <span data-i18n="faqTitle">Dúvidas Frequentes</span></h3>
+        <div class="faq-list">
+          <details class="faq-item">
+            <summary data-i18n="faqQ1">Qual o prazo médio de entrega e como acompanho o rastreio?</summary>
+            <p data-i18n="faqA1">O prazo médio é de 15 a 25 dias úteis após a confirmação. Assim que o pacote é despachado, enviamos o código de rastreio diretamente no seu WhatsApp.</p>
+          </details>
+          <details class="faq-item">
+            <summary data-i18n="faqQ2">Qual a diferença entre a versão Fan (Torcedor) e Player (Jogador)?</summary>
+            <p data-i18n="faqA2">A versão Fan tem caimento tradicional mais solto e escudo bordado. A versão Player tem modelagem justa (slim), tecido mais leve com microfuros e escudo termocolante — recomendamos 1 tamanho acima se preferir menos justa.</p>
+          </details>
+          <details class="faq-item">
+            <summary data-i18n="faqQ3">Como funciona o Frete Grátis?</summary>
+            <p data-i18n="faqA3">O frete é regressivo: 1 peça = $5, 2 peças = $4, 3 peças = $3, 4 peças = $2. A partir de 5 peças no carrinho, o frete é 100% GRÁTIS.</p>
+          </details>
+          <details class="faq-item">
+            <summary data-i18n="faqQ4">Posso personalizar com meu nome, número e patches?</summary>
+            <p data-i18n="faqA4">Sim! Em cada camisa clique em 'Adicionais do Item' para incluir Nome + Número (+$3), Patch de Manga (+$1) ou Patrocinador Completo (+$5).</p>
+          </details>
+          <details class="faq-item">
+            <summary data-i18n="faqQ5">Quais são as formas de pagamento e política de trocas?</summary>
+            <p data-i18n="faqA5">O pagamento é combinado diretamente no WhatsApp (Pix ou Cartão). Peças com defeito de fabricação têm troca garantida; camisas personalizadas sob medida não possuem troca por tamanho — confira o Guia de Tamanhos antes de fechar.</p>
+          </details>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <footer class="footer">
     <div class="container">
       <div class="footer-content">
@@ -371,6 +568,7 @@
 
   <script src="i18n.js"></script>
   <script src="app.js"></script>
+  <script defer src="/_vercel/insights/script.js"></script>
 </body>
 
 </html>
