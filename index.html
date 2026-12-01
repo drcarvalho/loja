@@ -690,6 +690,107 @@
     </div>
   </div>
 
+  <!-- Bottom Sheet: Configurador Mobile / Quick View de Produto -->
+  <div class="modal product-sheet-modal" id="modal-product-sheet" role="dialog" aria-modal="true"
+    aria-labelledby="sheet-product-title" aria-hidden="true">
+    <div class="modal-backdrop" id="backdrop-product-sheet"></div>
+    <div class="product-sheet-dialog">
+      <div class="sheet-drag-bar" aria-hidden="true"><span></span></div>
+      <div class="sheet-header">
+        <div class="sheet-header-info">
+          <h3 id="sheet-product-title">Camisa</h3>
+          <div class="sheet-price-row">
+            <strong id="sheet-price-brl" class="sheet-brl">R$ 0,00</strong>
+            <span id="sheet-price-usd" class="sheet-usd">$ 0.00 USD</span>
+            <span id="sheet-surcharge-badge" class="surcharge-notice" style="display:none;"></span>
+          </div>
+        </div>
+        <button type="button" class="btn-close-modal" id="close-product-sheet" aria-label="Fechar produto">&times;</button>
+      </div>
+
+      <div class="sheet-body">
+        <!-- Galeria do Produto -->
+        <div class="sheet-gallery">
+          <button type="button" class="sheet-gal-nav prev" id="sheet-gal-prev" aria-label="Foto anterior" hidden>
+            <i class="fa-solid fa-chevron-left" aria-hidden="true"></i>
+          </button>
+          <img id="sheet-main-img" src="" alt="" referrerpolicy="no-referrer">
+          <button type="button" class="sheet-gal-nav next" id="sheet-gal-next" aria-label="Próxima foto" hidden>
+            <i class="fa-solid fa-chevron-right" aria-hidden="true"></i>
+          </button>
+          <span class="sheet-gal-counter" id="sheet-gal-counter">1 / 1</span>
+        </div>
+        <div class="sheet-thumbs" id="sheet-thumbs" hidden></div>
+
+        <!-- Versão / Tipo -->
+        <div class="sheet-field">
+          <label for="sheet-type-select" class="sheet-label">
+            <i class="fa-solid fa-tags" aria-hidden="true"></i> <span data-i18n="versionType">Tipo / Versão</span>
+          </label>
+          <select id="sheet-type-select" class="sheet-select"></select>
+        </div>
+
+        <!-- Tamanho (Botões grandes para toque) -->
+        <div class="sheet-field">
+          <div class="sheet-label-row">
+            <span class="sheet-label"><i class="fa-solid fa-shirt" aria-hidden="true"></i> <span data-i18n="selectSize">Escolha o Tamanho</span></span>
+            <button type="button" class="size-guide-inline-btn" id="sheet-size-guide-btn" data-i18n="sizeGuideBtn">Guia de Tamanhos</button>
+          </div>
+          <div class="sheet-size-pills" id="sheet-size-pills" role="radiogroup" aria-label="Tamanho"></div>
+        </div>
+
+        <!-- Adicionais / Personalização -->
+        <div class="sheet-addons-card">
+          <button type="button" class="sheet-addons-toggle" id="sheet-addons-toggle" aria-expanded="false">
+            <span><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> <span data-i18n="customizationTitle">Adicionais do Item:</span></span>
+            <i class="fa-solid fa-chevron-down" id="sheet-addons-chevron" aria-hidden="true"></i>
+          </button>
+          <div class="sheet-addons-body" id="sheet-addons-body" hidden>
+            <label class="addon-checkbox-label">
+              <input type="checkbox" id="sheet-addon-perso" class="sheet-addon-chk">
+              <span id="sheet-addon-perso-lbl">Personalização (Nome + Nº) (+3$)</span>
+            </label>
+            <div class="addon-inputs-row" id="sheet-perso-inputs" hidden>
+              <input type="text" id="sheet-custom-name" maxlength="15" placeholder="Nome (Ex: NEYMAR JR)">
+              <input type="text" id="sheet-custom-number" maxlength="3" placeholder="Nº (Ex: 10)">
+            </div>
+
+            <label class="addon-checkbox-label">
+              <input type="checkbox" id="sheet-addon-patch" class="sheet-addon-chk">
+              <span id="sheet-addon-patch-lbl">Patch de Manga (+1$)</span>
+            </label>
+            <div class="addon-inputs-row" id="sheet-patch-inputs" hidden>
+              <input type="text" id="sheet-custom-patch" maxlength="30" placeholder="Qual patch? (Ex: Champions)" style="width:100%;">
+            </div>
+
+            <label class="addon-checkbox-label">
+              <input type="checkbox" id="sheet-addon-sponsor" class="sheet-addon-chk">
+              <span id="sheet-addon-sponsor-lbl">Patrocinador Completo (+5$)</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Quantidade -->
+        <div class="sheet-qty-row">
+          <span class="sheet-label"><i class="fa-solid fa-calculator" aria-hidden="true"></i> <span data-i18n="qty">Qtd</span></span>
+          <div class="qty-control sheet-qty-control">
+            <button type="button" class="qty-btn" id="sheet-qty-minus" aria-label="Diminuir quantidade">-</button>
+            <input type="text" class="qty-val" id="sheet-qty-input" value="1" readonly aria-label="Quantidade">
+            <button type="button" class="qty-btn" id="sheet-qty-plus" aria-label="Aumentar quantidade">+</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Rodapé Fixo com Botão Comprar -->
+      <div class="sheet-footer">
+        <button type="button" id="sheet-add-to-cart-btn" class="btn-add-to-cart sheet-cta-btn">
+          <i class="fa-solid fa-cart-plus" aria-hidden="true"></i>
+          <span id="sheet-cta-text">Adicionar ao Carrinho</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
   <!-- Modal: Galeria / Lightbox Completo do Álbum -->
   <div class="modal lightbox-modal" id="modal-lightbox" role="dialog" aria-modal="true" aria-labelledby="lightbox-caption"
     aria-hidden="true">

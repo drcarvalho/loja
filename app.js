@@ -22,6 +22,12 @@ const ITEMS_PER_PAGE = 24;
 let galleryImages = [];
 let galleryIndex = 0;
 
+// Estado do Bottom Sheet de Produto (Mobile / Quick View)
+let activeSheetProduct = null;
+let sheetSelectedSize = 'P (S)';
+let sheetGalleryImages = [];
+let sheetGalleryIndex = 0;
+
 // === Modo Admin (?admin=1 desbloqueia Painel Admin; ?admin=0 oculta) ===
 function resolveAdminMode() {
   const params = new URLSearchParams(window.location.search);
@@ -316,6 +322,39 @@ const modalSizeGuide = document.getElementById('modal-size-guide');
 const openSizeGuideBtn = document.getElementById('open-size-guide-btn');
 const closeSizeGuideModal = document.getElementById('close-size-guide-modal');
 const backdropSizeGuide = document.getElementById('backdrop-size-guide');
+
+// Bottom Sheet de Produto (Mobile)
+const modalProductSheet = document.getElementById('modal-product-sheet');
+const backdropProductSheet = document.getElementById('backdrop-product-sheet');
+const closeProductSheetBtn = document.getElementById('close-product-sheet');
+const sheetProductTitle = document.getElementById('sheet-product-title');
+const sheetPriceBrl = document.getElementById('sheet-price-brl');
+const sheetPriceUsd = document.getElementById('sheet-price-usd');
+const sheetSurchargeBadge = document.getElementById('sheet-surcharge-badge');
+const sheetMainImg = document.getElementById('sheet-main-img');
+const sheetGalPrev = document.getElementById('sheet-gal-prev');
+const sheetGalNext = document.getElementById('sheet-gal-next');
+const sheetGalCounter = document.getElementById('sheet-gal-counter');
+const sheetThumbs = document.getElementById('sheet-thumbs');
+const sheetTypeSelect = document.getElementById('sheet-type-select');
+const sheetSizePills = document.getElementById('sheet-size-pills');
+const sheetSizeGuideBtn = document.getElementById('sheet-size-guide-btn');
+const sheetAddonsToggle = document.getElementById('sheet-addons-toggle');
+const sheetAddonsChevron = document.getElementById('sheet-addons-chevron');
+const sheetAddonsBody = document.getElementById('sheet-addons-body');
+const sheetAddonPerso = document.getElementById('sheet-addon-perso');
+const sheetAddonPatch = document.getElementById('sheet-addon-patch');
+const sheetAddonSponsor = document.getElementById('sheet-addon-sponsor');
+const sheetPersoInputs = document.getElementById('sheet-perso-inputs');
+const sheetPatchInputs = document.getElementById('sheet-patch-inputs');
+const sheetCustomName = document.getElementById('sheet-custom-name');
+const sheetCustomNumber = document.getElementById('sheet-custom-number');
+const sheetCustomPatch = document.getElementById('sheet-custom-patch');
+const sheetQtyMinus = document.getElementById('sheet-qty-minus');
+const sheetQtyPlus = document.getElementById('sheet-qty-plus');
+const sheetQtyInput = document.getElementById('sheet-qty-input');
+const sheetAddToCartBtn = document.getElementById('sheet-add-to-cart-btn');
+const sheetCtaText = document.getElementById('sheet-cta-text');
 
 // Modal Lightbox / Galeria
 const modalLightbox = document.getElementById('modal-lightbox');
@@ -1193,6 +1232,207 @@ function stepGallery(delta) {
   renderLightboxCurrent();
 }
 
+// === Bottom Sheet de Produto (Experiência Mobile Estilo App) ===
+function renderSheetGallery() {
+  if (!sheetMainImg || sheetGalleryImages.length === 0) return;
+  sheetMainImg.src = sheetGalleryImages[sheetGalleryIndex];
+  if (sheetGalCounter) {
+    sheetGalCounter.textContent = `${sheetGalleryIndex + 1} / ${sheetGalleryImages.length}`;
+  }
+  const hasMany = sheetGalleryImages.length > 1;
+  if (sheetGalPrev) sheetGalPrev.hidden = !hasMany;
+  if (sheetGalNext) sheetGalNext.hidden = !hasMany;
+
+  if (sheetThumbs) {
+    if (!hasMany) {
+      sheetThumbs.hidden = true;
+      sheetThumbs.innerHTML = '';
+    } else {
+      sheetThumbs.hidden = false;
+      sheetThumbs.innerHTML = sheetGalleryImages.map((src, idx) => `
+        <img src="${escapeHtml(src)}" alt="Foto ${idx + 1}" class="sheet-thumb ${idx === sheetGalleryIndex ? 'active' : ''}" data-sheet-thumb="${idx}" referrerpolicy="no-referrer">
+      `).join('');
+    }
+  }
+}
+
+function stepSheetGallery(delta) {
+  if (sheetGalleryImages.length <= 1) return;
+  sheetGalleryIndex = (sheetGalleryIndex + delta + sheetGalleryImages.length) % sheetGalleryImages.length;
+  renderSheetGallery();
+}
+
+function calculateSheetPrice() {
+  const typeKey = sheetTypeSelect ? sheetTypeSelect.value : 'fan';
+  const qty = Math.max(1, parseInt(sheetQtyInput?.value || '1', 10) || 1);
+
+  let unitUSD = getBaseTypePriceUSD(typeKey);
+  const sizeSurcharge = getSizeSurchargeUSD(sheetSelectedSize);
+  unitUSD += sizeSurcharge;
+
+  let addonsSum = 0;
+  if (sheetAddonPerso?.checked) addonsSum += getAddonPriceUSD('personalization');
+  if (sheetAddonPatch?.checked) addonsSum += getAddonPriceUSD('patch');
+  if (sheetAddonSponsor?.checked) addonsSum += getAddonPriceUSD('full_sponsor');
+  unitUSD += addonsSum;
+
+  const totalUSD = unitUSD * qty;
+  const totalBRL = totalUSD * storeConfig.exchangeRate;
+
+  if (sheetPriceBrl) sheetPriceBrl.textContent = `R$ ${(unitUSD * storeConfig.exchangeRate).toFixed(2).replace('.', ',')}`;
+  if (sheetPriceUsd) sheetPriceUsd.textContent = `$ ${unitUSD.toFixed(2)} USD`;
+  if (sheetSurchargeBadge) {
+    const extra = sizeSurcharge + addonsSum;
+    if (extra > 0) {
+      sheetSurchargeBadge.textContent = `(+$${formatUsdShort(extra)})`;
+      sheetSurchargeBadge.style.display = 'inline-block';
+    } else {
+      sheetSurchargeBadge.style.display = 'none';
+    }
+  }
+  if (sheetCtaText) {
+    sheetCtaText.textContent = `${t('addToCart')} • R$ ${totalBRL.toFixed(2).replace('.', ',')}`;
+  }
+  return { unitUSD, unitBRL: unitUSD * storeConfig.exchangeRate, sizeSurcharge };
+}
+
+async function openProductSheet(productId, triggerEl = null) {
+  const prod = allProducts.find(p => String(p.id) === String(productId));
+  if (!prod || !modalProductSheet) return;
+
+  activeSheetProduct = prod;
+  sheetSelectedSize = 'P (S)';
+
+  const title = prod.model || prod.title || 'Camisa';
+  if (sheetProductTitle) sheetProductTitle.textContent = title;
+
+  // Popula tipos
+  if (sheetTypeSelect) {
+    const defaultType = prod.item_type || 'fan';
+    const typeKeys = Object.keys(storeConfig.prices);
+    sheetTypeSelect.innerHTML = typeKeys.map(k =>
+      `<option value="${k}" ${k === defaultType ? 'selected' : ''}>${escapeHtml(getTypeLabel(k))}</option>`
+    ).join('');
+  }
+
+  // Popula pills de tamanho (fáceis de tocar no celular)
+  if (sheetSizePills) {
+    sheetSizePills.innerHTML = BASE_SIZES.map(s => `
+      <button type="button" class="size-pill-btn ${s === sheetSelectedSize ? 'active' : ''}" role="radio" aria-checked="${s === sheetSelectedSize}" data-sheet-size="${escapeHtml(s)}">
+        ${escapeHtml(getSizeLabel(s))}
+      </button>
+    `).join('');
+  }
+
+  // Atualiza rótulos de adicionais com preços dinâmicos
+  const pLbl = document.getElementById('sheet-addon-perso-lbl');
+  const ptLbl = document.getElementById('sheet-addon-patch-lbl');
+  const spLbl = document.getElementById('sheet-addon-sponsor-lbl');
+  if (pLbl) pLbl.textContent = t('optPersonalization').replace(/\(\+\d+(?:\.\d+)?\$\)/, `(+${formatUsdShort(getAddonPriceUSD('personalization'))}$)`);
+  if (ptLbl) ptLbl.textContent = t('optPatch').replace(/\(\+\d+(?:\.\d+)?\$\)/, `(+${formatUsdShort(getAddonPriceUSD('patch'))}$)`);
+  if (spLbl) spLbl.textContent = t('optFullSponsor').replace(/\(\+\d+(?:\.\d+)?\$\)/, `(+${formatUsdShort(getAddonPriceUSD('full_sponsor'))}$)`);
+
+  // Reseta adicionais & quantidade
+  if (sheetAddonPerso) sheetAddonPerso.checked = false;
+  if (sheetAddonPatch) sheetAddonPatch.checked = false;
+  if (sheetAddonSponsor) sheetAddonSponsor.checked = false;
+  if (sheetPersoInputs) sheetPersoInputs.hidden = true;
+  if (sheetPatchInputs) sheetPatchInputs.hidden = true;
+  if (sheetCustomName) sheetCustomName.value = '';
+  if (sheetCustomNumber) sheetCustomNumber.value = '';
+  if (sheetCustomPatch) sheetCustomPatch.value = '';
+  if (sheetAddonsBody) sheetAddonsBody.hidden = true;
+  if (sheetAddonsToggle) sheetAddonsToggle.setAttribute('aria-expanded', 'false');
+  if (sheetAddonsChevron) sheetAddonsChevron.className = 'fa-solid fa-chevron-down';
+  if (sheetQtyInput) sheetQtyInput.value = '1';
+
+  // Galeria inicial com capa
+  const coverSrc = prod.image
+    ? `/proxy-img?url=${encodeURIComponent(prod.image)}`
+    : 'https://placehold.co/400x400?text=Camisa+Futebol';
+  sheetGalleryImages = [coverSrc];
+  sheetGalleryIndex = 0;
+  renderSheetGallery();
+  calculateSheetPrice();
+
+  // Rola o corpo do sheet para o topo
+  const bodyEl = modalProductSheet.querySelector('.sheet-body');
+  if (bodyEl) bodyEl.scrollTop = 0;
+
+  openModal(modalProductSheet, triggerEl);
+
+  // Carrega fotos extras do álbum Yupoo em segundo plano
+  if (prod.yupoo_url) {
+    try {
+      const res = await fetch(`/api/yupoo-album?url=${encodeURIComponent(prod.yupoo_url)}`);
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data.images) && data.images.length > 0 && activeSheetProduct && String(activeSheetProduct.id) === String(prod.id)) {
+          sheetGalleryImages = data.images.map(u => `/proxy-img?url=${encodeURIComponent(u)}`);
+          sheetGalleryIndex = 0;
+          if (modalProductSheet.classList.contains('active')) {
+            renderSheetGallery();
+          }
+        }
+      }
+    } catch {
+      // mantém capa
+    }
+  }
+}
+
+function addSheetProductToCart() {
+  if (!activeSheetProduct) return;
+  const prod = activeSheetProduct;
+  const typeKey = sheetTypeSelect ? sheetTypeSelect.value : (prod.item_type || 'fan');
+  const selectedSize = sheetSelectedSize || 'P (S)';
+  const quantity = Math.max(1, parseInt(sheetQtyInput?.value || '1', 10) || 1);
+
+  const hasPerso = Boolean(sheetAddonPerso?.checked);
+  const hasPatch = Boolean(sheetAddonPatch?.checked);
+  const hasSponsor = Boolean(sheetAddonSponsor?.checked);
+  const customName = hasPerso ? (sheetCustomName?.value.trim() || '') : '';
+  const customNumber = hasPerso ? (sheetCustomNumber?.value.trim() || '') : '';
+  const customPatch = hasPatch ? (sheetCustomPatch?.value.trim() || 'Padrão') : '';
+
+  const { unitUSD, unitBRL, sizeSurcharge } = calculateSheetPrice();
+  const customKey = `${typeKey}|${selectedSize}|${hasPerso ? `${customName}:${customNumber}` : ''}|${hasPatch ? customPatch : ''}|${hasSponsor}`;
+
+  const existingIndex = cart.findIndex(item =>
+    String(item.id) === String(prod.id) && item.customKey === customKey
+  );
+
+  if (existingIndex > -1) {
+    cart[existingIndex].quantity += quantity;
+  } else {
+    cart.push({
+      id: prod.id,
+      model: prod.model || prod.title,
+      typeKey,
+      size: selectedSize,
+      sizeSurcharge,
+      hasPerso,
+      customName,
+      customNumber,
+      hasPatch,
+      customPatch,
+      hasSponsor,
+      price_usd: unitUSD,
+      price_brl: unitBRL,
+      quantity,
+      image: prod.image,
+      yupoo_url: prod.yupoo_url,
+      customKey
+    });
+  }
+
+  saveCartToStorage();
+  renderCart();
+  trackEvent('add_to_cart', { type: typeKey, quantity, via: 'mobile_sheet' });
+  closeModal(modalProductSheet);
+  showToast(`"${prod.model || prod.title} (${getSizeLabel(selectedSize)})" ${t('added')}`);
+}
+
 // === Autocomplete de Busca ===
 function renderSearchSuggestions(query) {
   if (!searchSuggestions) return;
@@ -1633,6 +1873,12 @@ function renderProducts() {
           <div class="price-brl-converted">
             <span id="card-price-brl-${escapeHtml(prodId)}">≈ R$ ${baseTypePriceBRL.toFixed(2).replace('.', ',')}</span>
           </div>
+        </div>
+
+        <div class="mobile-card-cta-wrap">
+          <button type="button" class="btn-open-product-sheet" data-id="${escapeHtml(prodId)}">
+            <i class="fa-solid fa-bag-shopping" aria-hidden="true"></i> ${escapeHtml(t('chooseOptions'))}
+          </button>
         </div>
 
         <div class="product-config">
@@ -2639,9 +2885,19 @@ function setupEventListeners() {
       return;
     }
 
+    const sheetBtn = e.target.closest('.btn-open-product-sheet');
+    if (sheetBtn) {
+      openProductSheet(sheetBtn.getAttribute('data-id'), sheetBtn);
+      return;
+    }
+
     const galleryTrigger = e.target.closest('.product-img, .btn-open-gallery');
     if (galleryTrigger) {
       const prodId = galleryTrigger.getAttribute('data-id');
+      if (window.innerWidth <= 640 && galleryTrigger.classList.contains('product-img')) {
+        openProductSheet(prodId, galleryTrigger);
+        return;
+      }
       const prod = allProducts.find(p => String(p.id) === String(prodId));
       const fallbackSrc = prod && prod.image
         ? `/proxy-img?url=${encodeURIComponent(prod.image)}`
@@ -2811,6 +3067,92 @@ function setupEventListeners() {
   if (btnResetStoreConfig) btnResetStoreConfig.addEventListener('click', resetStoreConfigToServer);
   if (btnExitAdminMode) btnExitAdminMode.addEventListener('click', exitAdminMode);
 
+  // Bottom Sheet de Produto (Mobile)
+  if (closeProductSheetBtn) closeProductSheetBtn.addEventListener('click', () => closeModal(modalProductSheet));
+  if (backdropProductSheet) backdropProductSheet.addEventListener('click', () => closeModal(modalProductSheet));
+  if (sheetGalPrev) sheetGalPrev.addEventListener('click', () => stepSheetGallery(-1));
+  if (sheetGalNext) sheetGalNext.addEventListener('click', () => stepSheetGallery(1));
+
+  if (sheetThumbs) {
+    sheetThumbs.addEventListener('click', (e) => {
+      const th = e.target.closest('.sheet-thumb');
+      if (!th) return;
+      sheetGalleryIndex = parseInt(th.getAttribute('data-sheet-thumb'), 10) || 0;
+      renderSheetGallery();
+    });
+  }
+
+  // Swipe horizontal nas fotos do Bottom Sheet
+  if (sheetMainImg) {
+    let touchStartX = 0;
+    sheetMainImg.addEventListener('touchstart', (e) => {
+      touchStartX = e.changedTouches[0]?.clientX || 0;
+    }, { passive: true });
+    sheetMainImg.addEventListener('touchend', (e) => {
+      const dx = (e.changedTouches[0]?.clientX || 0) - touchStartX;
+      if (Math.abs(dx) > 40) stepSheetGallery(dx < 0 ? 1 : -1);
+    }, { passive: true });
+  }
+
+  if (sheetTypeSelect) sheetTypeSelect.addEventListener('change', calculateSheetPrice);
+
+  if (sheetSizePills) {
+    sheetSizePills.addEventListener('click', (e) => {
+      const pill = e.target.closest('.size-pill-btn');
+      if (!pill) return;
+      sheetSelectedSize = pill.getAttribute('data-sheet-size') || 'P (S)';
+      sheetSizePills.querySelectorAll('.size-pill-btn').forEach(p => {
+        const active = p === pill;
+        p.classList.toggle('active', active);
+        p.setAttribute('aria-checked', String(active));
+      });
+      calculateSheetPrice();
+    });
+  }
+
+  if (sheetSizeGuideBtn) {
+    sheetSizeGuideBtn.addEventListener('click', () => openModal(modalSizeGuide, sheetSizeGuideBtn));
+  }
+
+  if (sheetAddonsToggle && sheetAddonsBody) {
+    sheetAddonsToggle.addEventListener('click', () => {
+      const willOpen = sheetAddonsBody.hidden;
+      sheetAddonsBody.hidden = !willOpen;
+      sheetAddonsToggle.setAttribute('aria-expanded', String(willOpen));
+      if (sheetAddonsChevron) {
+        sheetAddonsChevron.className = willOpen ? 'fa-solid fa-chevron-up' : 'fa-solid fa-chevron-down';
+      }
+    });
+  }
+
+  if (sheetAddonPerso) {
+    sheetAddonPerso.addEventListener('change', () => {
+      if (sheetPersoInputs) sheetPersoInputs.hidden = !sheetAddonPerso.checked;
+      calculateSheetPrice();
+    });
+  }
+  if (sheetAddonPatch) {
+    sheetAddonPatch.addEventListener('change', () => {
+      if (sheetPatchInputs) sheetPatchInputs.hidden = !sheetAddonPatch.checked;
+      calculateSheetPrice();
+    });
+  }
+  if (sheetAddonSponsor) sheetAddonSponsor.addEventListener('change', calculateSheetPrice);
+
+  if (sheetQtyPlus && sheetQtyInput) {
+    sheetQtyPlus.addEventListener('click', () => {
+      sheetQtyInput.value = String(Math.max(1, parseInt(sheetQtyInput.value || '1', 10) + 1));
+      calculateSheetPrice();
+    });
+  }
+  if (sheetQtyMinus && sheetQtyInput) {
+    sheetQtyMinus.addEventListener('click', () => {
+      sheetQtyInput.value = String(Math.max(1, parseInt(sheetQtyInput.value || '1', 10) - 1));
+      calculateSheetPrice();
+    });
+  }
+  if (sheetAddToCartBtn) sheetAddToCartBtn.addEventListener('click', addSheetProductToCart);
+
   // Modal Size Guide & Lightbox
   if (openSizeGuideBtn) openSizeGuideBtn.addEventListener('click', () => openModal(modalSizeGuide, openSizeGuideBtn));
   if (closeSizeGuideModal) closeSizeGuideModal.addEventListener('click', () => closeModal(modalSizeGuide));
@@ -2825,7 +3167,7 @@ function setupEventListeners() {
     }
 
     if (e.key === 'Escape') {
-      for (const m of [modalLightbox, modalTracking, modalPolicy, modalSizeGuide, modalSettings]) {
+      for (const m of [modalLightbox, modalTracking, modalPolicy, modalSizeGuide, modalProductSheet, modalSettings]) {
         if (m && m.classList.contains('active')) {
           closeModal(m);
           return;

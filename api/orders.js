@@ -3,13 +3,19 @@ import { requireAdminAuth } from './_auth.js';
 const REDIS_ORDERS_KEY = 'loja_tete:orders';
 const MAX_ORDERS = 200;
 
+function getRedisRestConfig() {
+  const url = process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL || '';
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN || '';
+  return { url: url.replace(/\/$/, ''), token };
+}
+
 function hasUpstash() {
-  return Boolean(process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN);
+  const { url, token } = getRedisRestConfig();
+  return Boolean(url && token);
 }
 
 async function redisCommand(commandArray) {
-  const url = process.env.UPSTASH_REDIS_REST_URL.replace(/\/$/, '');
-  const token = process.env.UPSTASH_REDIS_REST_TOKEN;
+  const { url, token } = getRedisRestConfig();
   const res = await fetch(url, {
     method: 'POST',
     headers: {
