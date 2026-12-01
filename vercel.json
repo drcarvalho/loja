@@ -67,6 +67,24 @@
           "value": "public, max-age=60, s-maxage=300, stale-while-revalidate=600"
         }
       ]
+    },
+    {
+      "source": "/sw.js",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, no-store, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/(logo\\.svg|icon-192\\.png|icon-512\\.png|manifest\\.json)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=604800, s-maxage=604800"
+        }
+      ]
     }
   ]
 }

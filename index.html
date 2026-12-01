@@ -17,7 +17,23 @@
   <meta name="twitter:title" content="Loja Tetê – Catálogo Premium">
   <meta name="twitter:description" content="Catálogo completo de camisas esportivas com frete grátis a partir de 5 peças e pedido direto no WhatsApp.">
   <meta name="twitter:image" content="/og-image.png">
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2310b981'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' font-size='34'%3E%F0%9F%91%95%3C/text%3E%3C/svg%3E">
+  <meta name="theme-color" content="#059669">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="icon" type="image/svg+xml" href="/logo.svg">
+  <link rel="apple-touch-icon" href="/icon-192.png">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "Store",
+    "name": "Loja Tetê",
+    "description": "Catálogo completo de camisas esportivas com frete grátis a partir de 5 peças e pedido direto no WhatsApp.",
+    "image": "/og-image.png",
+    "telephone": "+55-18-99714-4718",
+    "priceRange": "$$"
+  }
+  </script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link
@@ -61,7 +77,7 @@
   <header class="header">
     <div class="container nav-content">
       <div class="brand">
-        <div class="logo-icon" aria-hidden="true"><i class="fa-solid fa-shirt"></i></div>
+        <div class="logo-icon logo-svg-wrap" aria-hidden="true"><img src="/logo.svg" alt="" width="44" height="44"></div>
         <div class="brand-text">
           <h1>Loja Tetê</h1>
           <p class="tagline" data-i18n="tagline">Catálogo premium – pedidos via WhatsApp</p>
@@ -152,6 +168,23 @@
     </div>
   </section>
 
+  <!-- Vitrine de Destaques / Lançamentos -->
+  <section class="featured-section" id="featured-section" aria-label="Destaques da Semana" hidden>
+    <div class="container">
+      <div class="featured-header">
+        <div>
+          <h3><i class="fa-solid fa-fire" aria-hidden="true"></i> <span data-i18n="featuredTitle">Destaques &amp; Lançamentos 2026/27</span></h3>
+          <p data-i18n="featuredSub">Os modelos mais procurados da semana</p>
+        </div>
+        <div class="featured-nav">
+          <button type="button" class="featured-nav-btn" id="featured-prev-btn" aria-label="Anterior"><i class="fa-solid fa-chevron-left" aria-hidden="true"></i></button>
+          <button type="button" class="featured-nav-btn" id="featured-next-btn" aria-label="Próximo"><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></button>
+        </div>
+      </div>
+      <div class="featured-track" id="featured-track"></div>
+    </div>
+  </section>
+
   <!-- Conteúdo Principal: Catálogo + Carrinho -->
   <main class="container main-layout">
     <!-- Coluna do Catálogo -->
@@ -160,11 +193,20 @@
         <div class="search-row">
           <div class="search-box">
             <i class="fa-solid fa-magnifying-glass search-icon" aria-hidden="true"></i>
-            <input type="text" id="search-input" data-i18n-placeholder="searchPlaceholder"
+            <input type="text" id="search-input" autocomplete="off" data-i18n-placeholder="searchPlaceholder"
               placeholder="Buscar por time, seleção ou modelo (ex: Real Madrid, Barcelona, Brasil)..."
               aria-label="Buscar produtos">
             <button type="button" id="clear-search-btn" class="clear-search-btn" style="display:none;"
               title="Limpar busca" aria-label="Limpar busca">&times;</button>
+            <div id="search-suggestions" class="search-suggestions" role="listbox" hidden></div>
+          </div>
+          <div class="popular-searches" id="popular-searches" aria-label="Buscas populares">
+            <button type="button" class="pop-term" data-term="Real Madrid">Real Madrid</button>
+            <button type="button" class="pop-term" data-term="Flamengo">Flamengo</button>
+            <button type="button" class="pop-term" data-term="Brasil">Brasil</button>
+            <button type="button" class="pop-term" data-term="Barcelona">Barcelona</button>
+            <button type="button" class="pop-term" data-term="Argentina">Argentina</button>
+            <button type="button" class="pop-term" data-term="Retro">Retrô</button>
           </div>
         </div>
 
@@ -216,11 +258,79 @@
         </div>
       </div>
 
-      <!-- Grade de Produtos -->
+      <!-- Grade de Produtos (Skeleton inicial) -->
       <div id="products-grid" class="products-grid">
-        <div class="catalog-loading">
-          <i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i>
-          <span>Carregando catálogo...</span>
+        <div class="product-card skeleton-card" aria-hidden="true">
+          <div class="skeleton-box skeleton-img"></div>
+          <div class="product-body">
+            <div class="skeleton-box skeleton-line lg"></div>
+            <div class="skeleton-box skeleton-line sm"></div>
+            <div class="skeleton-box skeleton-line md"></div>
+            <div class="skeleton-box skeleton-btn"></div>
+          </div>
+        </div>
+        <div class="product-card skeleton-card" aria-hidden="true">
+          <div class="skeleton-box skeleton-img"></div>
+          <div class="product-body">
+            <div class="skeleton-box skeleton-line lg"></div>
+            <div class="skeleton-box skeleton-line sm"></div>
+            <div class="skeleton-box skeleton-line md"></div>
+            <div class="skeleton-box skeleton-btn"></div>
+          </div>
+        </div>
+        <div class="product-card skeleton-card" aria-hidden="true">
+          <div class="skeleton-box skeleton-img"></div>
+          <div class="product-body">
+            <div class="skeleton-box skeleton-line lg"></div>
+            <div class="skeleton-box skeleton-line sm"></div>
+            <div class="skeleton-box skeleton-line md"></div>
+            <div class="skeleton-box skeleton-btn"></div>
+          </div>
+        </div>
+        <div class="product-card skeleton-card" aria-hidden="true">
+          <div class="skeleton-box skeleton-img"></div>
+          <div class="product-body">
+            <div class="skeleton-box skeleton-line lg"></div>
+            <div class="skeleton-box skeleton-line sm"></div>
+            <div class="skeleton-box skeleton-line md"></div>
+            <div class="skeleton-box skeleton-btn"></div>
+          </div>
+        </div>
+        <div class="product-card skeleton-card" aria-hidden="true">
+          <div class="skeleton-box skeleton-img"></div>
+          <div class="product-body">
+            <div class="skeleton-box skeleton-line lg"></div>
+            <div class="skeleton-box skeleton-line sm"></div>
+            <div class="skeleton-box skeleton-line md"></div>
+            <div class="skeleton-box skeleton-btn"></div>
+          </div>
+        </div>
+        <div class="product-card skeleton-card" aria-hidden="true">
+          <div class="skeleton-box skeleton-img"></div>
+          <div class="product-body">
+            <div class="skeleton-box skeleton-line lg"></div>
+            <div class="skeleton-box skeleton-line sm"></div>
+            <div class="skeleton-box skeleton-line md"></div>
+            <div class="skeleton-box skeleton-btn"></div>
+          </div>
+        </div>
+        <div class="product-card skeleton-card" aria-hidden="true">
+          <div class="skeleton-box skeleton-img"></div>
+          <div class="product-body">
+            <div class="skeleton-box skeleton-line lg"></div>
+            <div class="skeleton-box skeleton-line sm"></div>
+            <div class="skeleton-box skeleton-line md"></div>
+            <div class="skeleton-box skeleton-btn"></div>
+          </div>
+        </div>
+        <div class="product-card skeleton-card" aria-hidden="true">
+          <div class="skeleton-box skeleton-img"></div>
+          <div class="product-body">
+            <div class="skeleton-box skeleton-line lg"></div>
+            <div class="skeleton-box skeleton-line sm"></div>
+            <div class="skeleton-box skeleton-line md"></div>
+            <div class="skeleton-box skeleton-btn"></div>
+          </div>
         </div>
       </div>
 
@@ -295,6 +405,15 @@
           </div>
         </div>
 
+        <!-- Cupom de Desconto -->
+        <div class="coupon-box">
+          <div class="coupon-input-row">
+            <input type="text" id="coupon-input" maxlength="24" data-i18n-placeholder="couponPlaceholder" placeholder="Cupom (ex: TETE5)" aria-label="Código do cupom">
+            <button type="button" id="btn-apply-coupon" class="btn-apply-coupon" data-i18n="applyCoupon">Aplicar</button>
+          </div>
+          <div id="coupon-feedback" class="coupon-feedback" hidden></div>
+        </div>
+
         <!-- Resumo Financeiro com Frete -->
         <div class="cart-summary">
           <div class="summary-line">
@@ -308,6 +427,10 @@
           <div class="summary-line">
             <span data-i18n="subtotalBRL">Subtotal Itens (BRL):</span>
             <span id="subtotal-val">R$ 0,00</span>
+          </div>
+          <div class="summary-line discount-line" id="discount-display-row" hidden>
+            <span id="discount-label-text">Desconto:</span>
+            <span id="discount-val" class="discount-val">- $ 0.00</span>
           </div>
           <div class="summary-line shipping-line" id="shipping-display-row">
             <span data-i18n="shippingUSD">Frete (USD):</span>
@@ -358,13 +481,19 @@
 
       <div class="admin-tabs" role="tablist" aria-label="Abas do Painel Admin">
         <button type="button" class="admin-tab active" role="tab" aria-selected="true" data-admin-tab="general">
-          <i class="fa-solid fa-coins" aria-hidden="true"></i> Geral &amp; Dólar
+          <i class="fa-solid fa-coins" aria-hidden="true"></i> Geral
         </button>
         <button type="button" class="admin-tab" role="tab" aria-selected="false" data-admin-tab="prices">
-          <i class="fa-solid fa-tags" aria-hidden="true"></i> Preços &amp; Frete
+          <i class="fa-solid fa-tags" aria-hidden="true"></i> Preços
+        </button>
+        <button type="button" class="admin-tab" role="tab" aria-selected="false" data-admin-tab="coupons">
+          <i class="fa-solid fa-ticket" aria-hidden="true"></i> Cupons &amp; Lucro
+        </button>
+        <button type="button" class="admin-tab" role="tab" aria-selected="false" data-admin-tab="orders">
+          <i class="fa-solid fa-receipt" aria-hidden="true"></i> Pedidos
         </button>
         <button type="button" class="admin-tab" role="tab" aria-selected="false" data-admin-tab="publish">
-          <i class="fa-solid fa-cloud-arrow-up" aria-hidden="true"></i> Publicar
+          <i class="fa-solid fa-cloud-arrow-up" aria-hidden="true"></i> Nuvem
         </button>
       </div>
 
@@ -459,19 +588,85 @@
           </div>
         </div>
 
-        <!-- Aba 3: Publicar & Ferramentas -->
+        <!-- Aba 3: Cupons & Simulador de Lucro -->
+        <div class="admin-tab-panel" id="admin-panel-coupons">
+          <div class="admin-section-title">Cupons de Desconto Ativos</div>
+          <div id="admin-coupons-list" class="admin-coupons-list"></div>
+
+          <div class="admin-card-box">
+            <div class="admin-card-box-head">
+              <strong><i class="fa-solid fa-plus" aria-hidden="true"></i> Adicionar Novo Cupom</strong>
+            </div>
+            <div class="admin-price-grid">
+              <div class="input-group"><label for="new-coupon-code">Código</label><input type="text" id="new-coupon-code" placeholder="Ex: VIP10" maxlength="20"></div>
+              <div class="input-group">
+                <label for="new-coupon-type">Tipo</label>
+                <select id="new-coupon-type">
+                  <option value="percent">% Desconto</option>
+                  <option value="fixed_usd">Fixo (USD)</option>
+                </select>
+              </div>
+              <div class="input-group"><label for="new-coupon-value">Valor</label><input type="number" step="0.5" min="1" id="new-coupon-value" value="10"></div>
+              <div class="input-group"><label for="new-coupon-min">Mín. Peças</label><input type="number" step="1" min="1" id="new-coupon-min" value="1"></div>
+            </div>
+            <button type="button" id="btn-add-coupon" class="btn-mini-action" style="margin-top: 10px;">
+              <i class="fa-solid fa-plus" aria-hidden="true"></i> Incluir Cupom
+            </button>
+          </div>
+
+          <div class="admin-card-box">
+            <div class="admin-card-box-head">
+              <strong><i class="fa-solid fa-calculator" aria-hidden="true"></i> Simulador de Margem / Lucro (R$)</strong>
+            </div>
+            <div class="admin-price-grid">
+              <div class="input-group"><label for="sim-cost-usd">Seu Custo (USD)</label><input type="number" step="0.50" min="0" id="sim-cost-usd" value="6.00"></div>
+              <div class="input-group"><label for="sim-sell-usd">Preço Venda (USD)</label><input type="number" step="0.50" min="1" id="sim-sell-usd" value="8.00"></div>
+              <div class="input-group"><label for="sim-qty">Qtd Peças</label><input type="number" step="1" min="1" id="sim-qty" value="5"></div>
+            </div>
+            <div id="sim-profit-result" class="sim-profit-result"></div>
+          </div>
+        </div>
+
+        <!-- Aba 4: Histórico de Pedidos -->
+        <div class="admin-tab-panel" id="admin-panel-orders">
+          <div class="admin-card-box-head">
+            <strong><i class="fa-solid fa-receipt" aria-hidden="true"></i> Últimos Pedidos Registrados</strong>
+            <div style="display:flex; gap:6px;">
+              <button type="button" id="btn-refresh-orders" class="btn-mini-action"><i class="fa-solid fa-rotate" aria-hidden="true"></i> Atualizar</button>
+              <button type="button" id="btn-export-orders-csv" class="btn-mini-action"><i class="fa-solid fa-file-csv" aria-hidden="true"></i> CSV</button>
+            </div>
+          </div>
+          <div id="admin-orders-summary" class="admin-orders-summary"></div>
+          <div id="admin-orders-list" class="admin-orders-list"></div>
+        </div>
+
+        <!-- Aba 5: Nuvem & Publicar -->
         <div class="admin-tab-panel" id="admin-panel-publish">
+          <div class="admin-card-box">
+            <div class="admin-card-box-head">
+              <strong><i class="fa-solid fa-cloud" aria-hidden="true"></i> Publicação na Nuvem em 1 Clique</strong>
+              <span id="admin-cloud-status" class="cloud-status-pill">Verificando...</span>
+            </div>
+            <div class="input-group" style="margin-bottom: 10px;">
+              <label for="admin-password-input">Senha Admin (variável ADMIN_PASSWORD na Vercel)</label>
+              <input type="password" id="admin-password-input" placeholder="Digite sua senha de administrador">
+            </div>
+            <button type="button" id="btn-publish-cloud" class="btn-admin-tool primary">
+              <i class="fa-solid fa-cloud-arrow-up" aria-hidden="true"></i> Publicar na Nuvem Agora (para todos os clientes)
+            </button>
+            <small class="helper-text" style="margin-top: 6px;">Configure <code>ADMIN_PASSWORD</code> + <code>UPSTASH_REDIS_REST_URL</code> + <code>UPSTASH_REDIS_REST_TOKEN</code> (gratuito) na Vercel para publicar sem precisar de git push.</small>
+          </div>
+
           <div class="admin-publish-note">
             <i class="fa-solid fa-circle-info" aria-hidden="true"></i>
             <div>
-              <strong>Como publicar para todos os clientes:</strong>
-              <p>Ao clicar em <em>Salvar Alterações</em>, você testa os novos preços e dólar imediatamente neste navegador. Para que <strong>todos os clientes</strong> vejam as mudanças na Vercel, clique em <strong>Baixar store-config.json</strong>, substitua o arquivo na pasta do projeto e envie para o GitHub (<code>git push</code>).</p>
-              <p style="margin-top:6px;"><strong>Atalho só para dólar na Vercel:</strong> você também pode definir <code>FIXED_RATE</code> (ex: <code>6.10</code>) ou <code>RATE_SPREAD</code> (ex: <code>0.30</code>) nas <em>Environment Variables</em> da Vercel.</p>
+              <strong>Alternativa sem banco (via GitHub):</strong>
+              <p>Se ainda não ativou o Upstash Redis, clique em <strong>Baixar store-config.json</strong>, substitua o arquivo na pasta do projeto e dê <code>git push</code>. No Modo Admin você também pode clicar em ⭐ (Destacar) ou 👁️ (Ocultar) diretamente nos cards dos produtos.</p>
             </div>
           </div>
 
           <div class="admin-tools-stack">
-            <button type="button" id="btn-export-store-config" class="btn-admin-tool primary">
+            <button type="button" id="btn-export-store-config" class="btn-admin-tool">
               <i class="fa-solid fa-download" aria-hidden="true"></i> Baixar store-config.json atualizado
             </button>
             <button type="button" id="btn-copy-admin-link" class="btn-admin-tool">
@@ -495,14 +690,22 @@
     </div>
   </div>
 
-  <!-- Modal: Lightbox de Imagem -->
+  <!-- Modal: Galeria / Lightbox Completo do Álbum -->
   <div class="modal lightbox-modal" id="modal-lightbox" role="dialog" aria-modal="true" aria-labelledby="lightbox-caption"
     aria-hidden="true">
     <div class="modal-backdrop" id="backdrop-lightbox"></div>
     <div class="lightbox-dialog">
       <button type="button" class="lightbox-close" id="close-lightbox-modal" aria-label="Fechar imagem">&times;</button>
-      <img id="lightbox-img" src="" alt="" referrerpolicy="no-referrer">
-      <div class="lightbox-caption" id="lightbox-caption"></div>
+      <div class="lightbox-stage">
+        <button type="button" class="lightbox-nav prev" id="lightbox-prev-btn" aria-label="Foto anterior" hidden><i class="fa-solid fa-chevron-left" aria-hidden="true"></i></button>
+        <img id="lightbox-img" src="" alt="" referrerpolicy="no-referrer">
+        <button type="button" class="lightbox-nav next" id="lightbox-next-btn" aria-label="Próxima foto" hidden><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></button>
+      </div>
+      <div class="lightbox-meta-bar">
+        <div class="lightbox-caption" id="lightbox-caption"></div>
+        <span class="lightbox-counter" id="lightbox-counter">1 / 1</span>
+      </div>
+      <div class="lightbox-thumbs" id="lightbox-thumbs" hidden></div>
     </div>
   </div>
 
@@ -650,6 +853,37 @@
         </div>
       </div>
 
+      <!-- Prova Social / Avaliações de Clientes -->
+      <div class="reviews-box" id="reviews-section">
+        <div class="reviews-header">
+          <div>
+            <h3><i class="fa-solid fa-star" aria-hidden="true"></i> <span data-i18n="reviewsTitle">Quem comprou, aprovou</span></h3>
+            <p data-i18n="reviewsSub">Avaliações reais de clientes que receberam suas camisas</p>
+          </div>
+          <div class="reviews-rating-pill">
+            <strong>4.9 / 5.0</strong>
+            <span>★★★★★</span>
+          </div>
+        </div>
+        <div class="reviews-grid">
+          <article class="review-card">
+            <div class="review-stars" aria-label="5 de 5 estrelas">★★★★★</div>
+            <p>"Peguei 5 camisas com os amigos para aproveitar o frete grátis. Chegou tudo certinho com rastreio e a qualidade da Player impressionou demais."</p>
+            <div class="review-author"><strong>Rafael M.</strong> • Bauru/SP <span class="verified-buy">Compra verificada</span></div>
+          </article>
+          <article class="review-card">
+            <div class="review-stars" aria-label="5 de 5 estrelas">★★★★★</div>
+            <p>"A personalização com nome e número veio perfeita e o Guia de Tamanhos ajudou muito a acertar na primeira. Atendimento super rápido no WhatsApp."</p>
+            <div class="review-author"><strong>Lucas S.</strong> • São Paulo/SP <span class="verified-buy">Compra verificada</span></div>
+          </article>
+          <article class="review-card">
+            <div class="review-stars" aria-label="5 de 5 estrelas">★★★★★</div>
+            <p>"Comprei um conjunto Kids pro meu filho e uma Retrô pra mim. Tecido muito confortável e escudo impecável. Já estou montando o próximo pedido."</p>
+            <div class="review-author"><strong>Camila R.</strong> • Presidente Prudente/SP <span class="verified-buy">Compra verificada</span></div>
+          </article>
+        </div>
+      </div>
+
       <div class="faq-box">
         <h3><i class="fa-solid fa-circle-question" aria-hidden="true"></i> <span data-i18n="faqTitle">Dúvidas Frequentes</span></h3>
         <div class="faq-list">
@@ -682,14 +916,57 @@
     <div class="container">
       <div class="footer-content">
         <div class="footer-brand">
-          <div class="logo-icon small" id="footer-admin-trigger" aria-hidden="true" title="Loja Tetê"><i class="fa-solid fa-shirt"></i></div>
+          <div class="logo-icon small logo-svg-wrap" id="footer-admin-trigger" aria-hidden="true" title="Loja Tetê"><img src="/logo.svg" alt="" width="28" height="28"></div>
           <strong>Loja Tetê</strong>
+        </div>
+        <div class="footer-links">
+          <button type="button" class="footer-link-btn" id="open-tracking-btn"><i class="fa-solid fa-box" aria-hidden="true"></i> <span data-i18n="trackOrderLink">Rastrear Pedido</span></button>
+          <button type="button" class="footer-link-btn" data-policy="returns"><i class="fa-solid fa-rotate-left" aria-hidden="true"></i> <span data-i18n="returnsPolicyLink">Trocas e Devoluções</span></button>
+          <button type="button" class="footer-link-btn" data-policy="privacy"><i class="fa-solid fa-user-shield" aria-hidden="true"></i> <span data-i18n="privacyPolicyLink">Privacidade (LGPD)</span></button>
         </div>
         <p>© <span id="current-year"></span> - <span data-i18n="footerText">Catálogo integrado e sincronizado.
             Desenvolvido para conversão direta via WhatsApp.</span></p>
       </div>
     </div>
   </footer>
+
+  <!-- Modal: Rastrear Pedido -->
+  <div class="modal" id="modal-tracking" role="dialog" aria-modal="true" aria-labelledby="tracking-modal-title" aria-hidden="true">
+    <div class="modal-backdrop" id="backdrop-tracking"></div>
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3 id="tracking-modal-title"><i class="fa-solid fa-truck-fast" aria-hidden="true"></i> <span data-i18n="trackTitle">Rastrear Pedido</span></h3>
+        <button type="button" class="btn-close-modal" id="close-tracking-modal" aria-label="Fechar rastreio">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p class="policy-text" data-i18n="trackDesc">Digite o código de rastreamento enviado no seu WhatsApp para acompanhar a entrega em tempo real.</p>
+        <div class="input-group" style="margin: 12px 0;">
+          <input type="text" id="tracking-code-input" data-i18n-placeholder="trackPlaceholder" placeholder="Ex: NM123456789BR" maxlength="32">
+        </div>
+        <div class="modal-actions">
+          <button type="button" id="btn-track-correios" class="btn-secondary"><i class="fa-solid fa-box-open" aria-hidden="true"></i> <span data-i18n="trackCorreios">Abrir nos Correios</span></button>
+          <button type="button" id="btn-track-17" class="btn-primary"><i class="fa-solid fa-globe" aria-hidden="true"></i> <span data-i18n="track17">Abrir no 17Track</span></button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Políticas Institucionais (Trocas / LGPD) -->
+  <div class="modal" id="modal-policy" role="dialog" aria-modal="true" aria-labelledby="policy-modal-title" aria-hidden="true">
+    <div class="modal-backdrop" id="backdrop-policy"></div>
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3 id="policy-modal-title">Política da Loja</h3>
+        <button type="button" class="btn-close-modal" id="close-policy-modal" aria-label="Fechar política">&times;</button>
+      </div>
+      <div class="modal-body" id="policy-modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Botão Flutuante de Atendimento Rápido WhatsApp -->
+  <button type="button" id="floating-whatsapp-btn" class="floating-whatsapp-btn" title="Dúvidas? Fale no WhatsApp" aria-label="Atendimento rápido via WhatsApp">
+    <i class="fa-brands fa-whatsapp" aria-hidden="true"></i>
+  </button>
 
   <script src="i18n.js"></script>
   <script src="app.js"></script>

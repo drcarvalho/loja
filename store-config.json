@@ -35,5 +35,31 @@
     "3": 3.0,
     "4": 2.0,
     "freeMinPieces": 5
+  },
+  "coupons": [
+    {
+      "code": "TETE5",
+      "type": "percent",
+      "value": 5,
+      "minPieces": 2,
+      "active": true,
+      "label": "5% OFF em 2+ peças"
+    },
+    {
+      "code": "PRIMEIRA10",
+      "type": "percent",
+      "value": 10,
+      "minPieces": 3,
+      "active": true,
+      "label": "10% OFF em 3+ peças"
+    }
+  ],
+  "featuredIds": [],
+  "hiddenIds": [],
+  "costUsd": {
+    "fan": 6.0,
+    "player": 7.5,
+    "retro": 9.0,
+    "kids": 7.5
   }
 }

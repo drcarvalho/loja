@@ -1,5 +1,6 @@
 // ============================================================================
-// Loja Tetê — Aplicação Principal Profissional v3 (Admin Completo + WhatsApp Tetê)
+// Loja Tetê — Aplicação Principal Profissional v4
+// (Galeria Álbum, Cupons, Destaques, Autocomplete, PWA, Admin Nuvem, Pedidos)
 // ============================================================================
 
 let currentLang = localStorage.getItem('store_lang') || 'pt';
@@ -12,7 +13,14 @@ let activeCategory = 'all';
 let activeLeague = 'all';
 let activeSort = 'default';
 let deepLinkProductId = null;
+let appliedCouponCode = '';
+let cloudConfigState = { cloudEnabled: false, passwordProtected: false, source: 'static' };
+let ordersHistory = [];
 const ITEMS_PER_PAGE = 24;
+
+// Estado da Galeria / Lightbox
+let galleryImages = [];
+let galleryIndex = 0;
 
 // === Modo Admin (?admin=1 desbloqueia Painel Admin; ?admin=0 oculta) ===
 function resolveAdminMode() {
@@ -31,7 +39,7 @@ function resolveAdminMode() {
 
 let isAdminMode = resolveAdminMode();
 
-// === Configuração Padrão (sincronizada com store-config.json) ===
+// === Configuração Padrão (sincronizada com store-config.json / /api/config) ===
 const DEFAULT_WHATSAPP = '5518997144718';
 const LEGACY_WHATSAPPS = new Set(['8615875982936', '5511999999999']);
 
@@ -72,7 +80,14 @@ const DEFAULT_STORE_CONFIG = {
     '3': 3.00,
     '4': 2.00,
     freeMinPieces: 5
-  }
+  },
+  coupons: [
+    { code: 'TETE5', type: 'percent', value: 5, minPieces: 2, active: true, label: '5% OFF em 2+ peças' },
+    { code: 'PRIMEIRA10', type: 'percent', value: 10, minPieces: 3, active: true, label: '10% OFF em 3+ peças' }
+  ],
+  featuredIds: [],
+  hiddenIds: [],
+  costUsd: { fan: 6.00, player: 7.50, retro: 9.00, kids: 7.50 }
 };
 
 function deepCloneConfig(cfg) {
@@ -122,6 +137,23 @@ function mergeConfig(base, patch) {
     const fMin = parseInt(patch.shipping.freeMinPieces, 10);
     if (Number.isFinite(fMin) && fMin >= 1) out.shipping.freeMinPieces = fMin;
   }
+  if (Array.isArray(patch.coupons)) {
+    out.coupons = patch.coupons
+      .filter(c => c && typeof c.code === 'string' && c.code.trim())
+      .map(c => ({
+        code: c.code.trim().toUpperCase(),
+        type: c.type === 'fixed_usd' ? 'fixed_usd' : 'percent',
+        value: Math.max(0, Number(c.value) || 0),
+        minPieces: Math.max(1, parseInt(c.minPieces, 10) || 1),
+        active: c.active !== false,
+        label: String(c.label || '')
+      }));
+  }
+  if (Array.isArray(patch.featuredIds)) out.featuredIds = patch.featuredIds.map(String);
+  if (Array.isArray(patch.hiddenIds)) out.hiddenIds = patch.hiddenIds.map(String);
+  if (patch.costUsd && typeof patch.costUsd === 'object') {
+    out.costUsd = { ...out.costUsd, ...patch.costUsd };
+  }
   return out;
 }
 
@@ -135,7 +167,6 @@ const BASE_SIZES = [
   'Kids (22)', 'Kids (24)', 'Kids (26)', 'Kids (28)'
 ];
 
-// Palavras-chave para filtros rápidos por Liga / Seleção
 const LEAGUE_KEYWORDS = {
   brasil: [
     'flamengo', 'palmeiras', 'corinthians', 'sao paulo', 'santos', 'gremio',
@@ -173,10 +204,17 @@ const LEAGUE_KEYWORDS = {
   ]
 };
 
+const DEFAULT_FEATURED_TERMS = [
+  'real madrid', 'flamengo', 'brazil', 'barcelona', 'argentina',
+  'manchester city', 'arsenal', 'psg', 'palmeiras', 'corinthians', 'ac milan', 'liverpool'
+];
+
 // === Elementos DOM ===
 const productsGrid = document.getElementById('products-grid');
 const searchInput = document.getElementById('search-input');
 const clearSearchBtn = document.getElementById('clear-search-btn');
+const searchSuggestions = document.getElementById('search-suggestions');
+const popularSearches = document.getElementById('popular-searches');
 const categoryChips = document.getElementById('category-chips');
 const leagueChips = document.getElementById('league-chips');
 const favCountBadge = document.getElementById('fav-count-badge');
@@ -188,6 +226,12 @@ const cartItemsContainer = document.getElementById('cart-items');
 const cartBadge = document.getElementById('cart-badge');
 const subtotalVal = document.getElementById('subtotal-val');
 const subtotalUsdVal = document.getElementById('subtotal-usd-val');
+const discountDisplayRow = document.getElementById('discount-display-row');
+const discountLabelText = document.getElementById('discount-label-text');
+const discountVal = document.getElementById('discount-val');
+const couponInput = document.getElementById('coupon-input');
+const btnApplyCoupon = document.getElementById('btn-apply-coupon');
+const couponFeedback = document.getElementById('coupon-feedback');
 const shippingUsdVal = document.getElementById('shipping-usd-val');
 const shippingInfoBadge = document.getElementById('shipping-info-badge');
 const progressBarFill = document.getElementById('shipping-progress-bar');
@@ -202,6 +246,12 @@ const btnCopyOrder = document.getElementById('btn-copy-order');
 const clearCartBtn = document.getElementById('clear-cart-btn');
 const toastEl = document.getElementById('toast');
 const paginationContainer = document.getElementById('pagination-container');
+
+// Destaques
+const featuredSection = document.getElementById('featured-section');
+const featuredTrack = document.getElementById('featured-track');
+const featuredPrevBtn = document.getElementById('featured-prev-btn');
+const featuredNextBtn = document.getElementById('featured-next-btn');
 
 // Promo & Admin Toolbar
 const promoTopBanner = document.getElementById('promo-top-banner');
@@ -218,7 +268,7 @@ const customerNameInput = document.getElementById('customer-name');
 const customerAddressInput = document.getElementById('customer-address');
 const orderNotesInput = document.getElementById('order-notes');
 
-// Drawer & Mobile
+// Drawer, Mobile & Floating WhatsApp
 const cartFloatingBtn = document.getElementById('cart-floating-btn');
 const cartSidebar = document.getElementById('cart-sidebar');
 const cartBackdrop = document.getElementById('cart-backdrop');
@@ -227,6 +277,7 @@ const mobileBadge = document.getElementById('mobile-badge');
 const mobileTotalVal = document.getElementById('mobile-total-val');
 const mobileCartScrollBtn = document.getElementById('mobile-cart-scroll-btn');
 const btnBackToTop = document.getElementById('btn-back-to-top');
+const floatingWhatsappBtn = document.getElementById('floating-whatsapp-btn');
 
 // Modal Admin Settings
 const modalSettings = document.getElementById('modal-settings');
@@ -242,6 +293,19 @@ const storeAutoRateCheckbox = document.getElementById('store-auto-rate-checkbox'
 const storePromoBannerInput = document.getElementById('store-promo-banner-input');
 const btnFetchRateNow = document.getElementById('btn-fetch-rate-now');
 const adminRateLiveInfo = document.getElementById('admin-rate-live-info');
+const adminCouponsList = document.getElementById('admin-coupons-list');
+const btnAddCoupon = document.getElementById('btn-add-coupon');
+const simCostUsd = document.getElementById('sim-cost-usd');
+const simSellUsd = document.getElementById('sim-sell-usd');
+const simQty = document.getElementById('sim-qty');
+const simProfitResult = document.getElementById('sim-profit-result');
+const adminOrdersSummary = document.getElementById('admin-orders-summary');
+const adminOrdersList = document.getElementById('admin-orders-list');
+const btnRefreshOrders = document.getElementById('btn-refresh-orders');
+const btnExportOrdersCsv = document.getElementById('btn-export-orders-csv');
+const adminCloudStatus = document.getElementById('admin-cloud-status');
+const adminPasswordInput = document.getElementById('admin-password-input');
+const btnPublishCloud = document.getElementById('btn-publish-cloud');
 const btnExportStoreConfig = document.getElementById('btn-export-store-config');
 const btnCopyAdminLink = document.getElementById('btn-copy-admin-link');
 const btnResetStoreConfig = document.getElementById('btn-reset-store-config');
@@ -253,24 +317,43 @@ const openSizeGuideBtn = document.getElementById('open-size-guide-btn');
 const closeSizeGuideModal = document.getElementById('close-size-guide-modal');
 const backdropSizeGuide = document.getElementById('backdrop-size-guide');
 
-// Modal Lightbox
+// Modal Lightbox / Galeria
 const modalLightbox = document.getElementById('modal-lightbox');
 const lightboxImg = document.getElementById('lightbox-img');
 const lightboxCaption = document.getElementById('lightbox-caption');
+const lightboxCounter = document.getElementById('lightbox-counter');
+const lightboxPrevBtn = document.getElementById('lightbox-prev-btn');
+const lightboxNextBtn = document.getElementById('lightbox-next-btn');
+const lightboxThumbs = document.getElementById('lightbox-thumbs');
 const closeLightboxModal = document.getElementById('close-lightbox-modal');
 const backdropLightbox = document.getElementById('backdrop-lightbox');
+
+// Modais Institucionais (Rastreio & Políticas)
+const modalTracking = document.getElementById('modal-tracking');
+const openTrackingBtn = document.getElementById('open-tracking-btn');
+const closeTrackingModal = document.getElementById('close-tracking-modal');
+const backdropTracking = document.getElementById('backdrop-tracking');
+const trackingCodeInput = document.getElementById('tracking-code-input');
+const btnTrackCorreios = document.getElementById('btn-track-correios');
+const btnTrack17 = document.getElementById('btn-track-17');
+
+const modalPolicy = document.getElementById('modal-policy');
+const policyModalTitle = document.getElementById('policy-modal-title');
+const policyModalBody = document.getElementById('policy-modal-body');
+const closePolicyModal = document.getElementById('close-policy-modal');
+const backdropPolicy = document.getElementById('backdrop-policy');
 
 let lastModalTrigger = null;
 let toastTimer = null;
 
-// === Analytics (Vercel Web Analytics) ===
+// === Analytics ===
 function trackEvent(eventName, payload = {}) {
   try {
     if (typeof window.va === 'function') {
       window.va('event', { name: eventName, ...payload });
     }
   } catch {
-    // ignore analytics errors
+    // ignore
   }
 }
 
@@ -321,8 +404,25 @@ function getCartItemUnitPriceUSD(item) {
   return base + sizeSurcharge + addons;
 }
 
+function getCouponDiscount(itemsTotalUSD, totalPieces) {
+  if (!appliedCouponCode) return { discountUSD: 0, coupon: null };
+  const coupon = (storeConfig.coupons || []).find(
+    c => c.active && c.code.toUpperCase() === appliedCouponCode.toUpperCase()
+  );
+  if (!coupon || totalPieces < (coupon.minPieces || 1)) {
+    return { discountUSD: 0, coupon: null };
+  }
+  let discountUSD = 0;
+  if (coupon.type === 'percent') {
+    discountUSD = (itemsTotalUSD * Math.min(90, coupon.value)) / 100;
+  } else {
+    discountUSD = Math.min(itemsTotalUSD, coupon.value);
+  }
+  return { discountUSD: Number(discountUSD.toFixed(2)), coupon };
+}
+
 function formatUsdShort(num) {
-  return Number.isInteger(num) ? String(num) : num.toFixed(2);
+  return Number.isInteger(num) ? String(num) : Number(num).toFixed(2);
 }
 
 function generateOrderCode() {
@@ -362,7 +462,7 @@ function safeExternalUrl(url) {
       return parsed.toString();
     }
   } catch {
-    // ignore invalid URL
+    // ignore
   }
   return '#';
 }
@@ -383,7 +483,7 @@ async function copyTextToClipboard(text) {
       await navigator.clipboard.writeText(text);
       return true;
     } catch {
-      // fallback below
+      // fallback
     }
   }
   const textarea = document.createElement('textarea');
@@ -407,14 +507,19 @@ document.addEventListener('DOMContentLoaded', async () => {
   const yearEl = document.getElementById('current-year');
   if (yearEl) yearEl.textContent = new Date().getFullYear();
 
+  // Registra Service Worker (PWA)
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+  }
+
   const urlParams = new URLSearchParams(window.location.search);
   const sharedProd = urlParams.get('produto');
   if (sharedProd) {
     deepLinkProductId = sharedProd.trim();
   }
 
-  // 1) Carrega store-config.json (global para todos os clientes) + eventual prévia local do Admin
   await loadGlobalStoreConfig();
+  loadLocalOrders();
 
   applyAdminVisibility();
   loadFavoritesFromStorage();
@@ -426,39 +531,52 @@ document.addEventListener('DOMContentLoaded', async () => {
   loadCartFromStorage();
   setupEventListeners();
 
-  // 2) Busca cotação ao vivo (se autoRate ativo) e carrega catálogo
   fetchLiveExchangeRate();
   fetchProducts();
 });
 
 async function loadGlobalStoreConfig() {
+  // 1) Tenta carregar via /api/config (Nuvem Upstash Redis ou estático)
   try {
-    const res = await fetch('/store-config.json', { cache: 'no-cache' });
+    const res = await fetch('/api/config', { cache: 'no-cache' });
     if (res.ok) {
-      const remoteCfg = await res.json();
-      serverStoreConfig = mergeConfig(DEFAULT_STORE_CONFIG, remoteCfg);
+      const data = await res.json();
+      cloudConfigState = {
+        cloudEnabled: Boolean(data.cloudEnabled),
+        passwordProtected: Boolean(data.passwordProtected),
+        source: data.source || 'static'
+      };
+      if (data.config) {
+        serverStoreConfig = mergeConfig(DEFAULT_STORE_CONFIG, data.config);
+      }
     }
   } catch {
-    serverStoreConfig = deepCloneConfig(DEFAULT_STORE_CONFIG);
+    // fallback direto para store-config.json
+    try {
+      const res = await fetch('/store-config.json', { cache: 'no-cache' });
+      if (res.ok) {
+        serverStoreConfig = mergeConfig(DEFAULT_STORE_CONFIG, await res.json());
+      }
+    } catch {
+      serverStoreConfig = deepCloneConfig(DEFAULT_STORE_CONFIG);
+    }
   }
 
   storeConfig = deepCloneConfig(serverStoreConfig);
 
-  // Carrega override local salvo pelo Admin neste navegador (se existir)
+  // Override local de prévia do Admin (se existir)
   try {
     const localOverrideRaw = localStorage.getItem('loja_tete_admin_override');
     if (localOverrideRaw) {
-      const parsed = JSON.parse(localOverrideRaw);
-      storeConfig = mergeConfig(serverStoreConfig, parsed);
+      storeConfig = mergeConfig(serverStoreConfig, JSON.parse(localOverrideRaw));
       if (adminPreviewBadge) adminPreviewBadge.hidden = false;
     } else if (adminPreviewBadge) {
       adminPreviewBadge.hidden = true;
     }
   } catch {
-    // ignore malformed storage
+    // ignore
   }
 
-  // Limpa chaves legadas antigas com número antigo
   const oldPhone = localStorage.getItem('store_whatsapp');
   if (oldPhone && LEGACY_WHATSAPPS.has(oldPhone)) {
     localStorage.removeItem('store_whatsapp');
@@ -473,6 +591,18 @@ function applyAdminVisibility() {
     rateBadgePill.title = isAdminMode
       ? 'Clique para ajustar a cotação do dólar (Modo Admin)'
       : 'Cotação do dólar aplicada';
+  }
+  updateCloudStatusUI();
+}
+
+function updateCloudStatusUI() {
+  if (!adminCloudStatus) return;
+  if (cloudConfigState.cloudEnabled) {
+    adminCloudStatus.textContent = cloudConfigState.source === 'cloud' ? 'Nuvem Ativa' : 'Pronto para Nuvem';
+    adminCloudStatus.classList.add('online');
+  } else {
+    adminCloudStatus.textContent = 'Modo Arquivo (JSON)';
+    adminCloudStatus.classList.remove('online');
   }
 }
 
@@ -520,7 +650,11 @@ async function fetchLiveExchangeRate(showFeedback = false) {
         adminRateLiveInfo.textContent = `Dólar comercial (${data.source}): R$ ${Number(data.baseRate).toFixed(2).replace('.', ',')} + spread R$ ${Number(data.spread || 0).toFixed(2).replace('.', ',')} = R$ ${rate.toFixed(2).replace('.', ',')}`;
       }
       updateHeaderRate();
-      if (allProducts.length > 0) renderProducts();
+      updateProfitSimulator();
+      if (allProducts.length > 0) {
+        renderFeaturedCarousel();
+        renderProducts();
+      }
       renderCart();
       if (showFeedback) {
         showToast(`Dólar atualizado: 1 USD = R$ ${rate.toFixed(2).replace('.', ',')}`);
@@ -531,7 +665,7 @@ async function fetchLiveExchangeRate(showFeedback = false) {
   }
 }
 
-// === Painel Admin: Preencher, Salvar, Exportar e Resetar ===
+// === Painel Admin: Geral, Preços, Cupons, Simulador de Lucro, Pedidos, Nuvem ===
 function populateAdminForm() {
   if (storeNameInput) storeNameInput.value = storeConfig.name;
   if (storePhoneInput) storePhoneInput.value = storeConfig.phone;
@@ -562,7 +696,54 @@ function populateAdminForm() {
   const freeMinEl = document.getElementById('ship-free-min');
   if (freeMinEl) freeMinEl.value = String(getFreeShippingMinPieces());
 
+  if (simSellUsd) simSellUsd.value = getBaseTypePriceUSD('fan').toFixed(2);
+  if (simCostUsd) simCostUsd.value = Number(storeConfig.costUsd?.fan ?? 6.00).toFixed(2);
+
+  renderAdminCouponsList();
+  updateProfitSimulator();
+  renderAdminOrders();
+  updateCloudStatusUI();
   updateHeaderRate();
+}
+
+function renderAdminCouponsList() {
+  if (!adminCouponsList) return;
+  const coupons = storeConfig.coupons || [];
+  if (coupons.length === 0) {
+    adminCouponsList.innerHTML = '<div class="admin-coupon-row"><span>Nenhum cupom cadastrado.</span></div>';
+    return;
+  }
+  adminCouponsList.innerHTML = coupons.map((c, idx) => `
+    <div class="admin-coupon-row">
+      <div>
+        <strong>${escapeHtml(c.code)}</strong> —
+        ${c.type === 'percent' ? `${c.value}% OFF` : `$${Number(c.value).toFixed(2)} OFF`}
+        (mín. ${c.minPieces} un.)
+      </div>
+      <div style="display:flex; gap:6px; align-items:center;">
+        <button type="button" class="btn-mini-action btn-toggle-coupon" data-idx="${idx}">${c.active ? 'Ativo' : 'Pausado'}</button>
+        <button type="button" class="btn-remove-item btn-delete-coupon" data-idx="${idx}" aria-label="Excluir cupom"><i class="fa-solid fa-trash-can" aria-hidden="true"></i></button>
+      </div>
+    </div>
+  `).join('');
+}
+
+function updateProfitSimulator() {
+  if (!simProfitResult) return;
+  const cost = Math.max(0, parseFloat(simCostUsd?.value) || 0);
+  const sell = Math.max(0, parseFloat(simSellUsd?.value) || 0);
+  const qty = Math.max(1, parseInt(simQty?.value, 10) || 1);
+  const rate = storeConfig.exchangeRate || 5.80;
+
+  const profitUnitUSD = sell - cost;
+  const profitUnitBRL = profitUnitUSD * rate;
+  const totalProfitBRL = profitUnitBRL * qty;
+  const marginPct = sell > 0 ? (profitUnitUSD / sell) * 100 : 0;
+
+  simProfitResult.innerHTML = `
+    <strong>Lucro por peça:</strong> $${profitUnitUSD.toFixed(2)} USD (≈ <strong>R$ ${profitUnitBRL.toFixed(2).replace('.', ',')}</strong> | Margem ${marginPct.toFixed(1)}%)<br>
+    <strong>Lucro estimado (${qty} peças):</strong> <strong>R$ ${totalProfitBRL.toFixed(2).replace('.', ',')}</strong> (câmbio R$ ${rate.toFixed(2).replace('.', ',')})
+  `;
 }
 
 function readAdminFormToConfig() {
@@ -616,16 +797,19 @@ function updateHeaderRate() {
   }
 }
 
-function saveStoreConfig(e) {
-  e.preventDefault();
-  storeConfig = readAdminFormToConfig();
-
+function persistLocalAdminOverride() {
   try {
     localStorage.setItem('loja_tete_admin_override', JSON.stringify(storeConfig));
     if (adminPreviewBadge) adminPreviewBadge.hidden = false;
   } catch {
-    // ignore storage errors
+    // ignore
   }
+}
+
+function saveStoreConfig(e) {
+  e.preventDefault();
+  storeConfig = readAdminFormToConfig();
+  persistLocalAdminOverride();
 
   cart = cart.map(item => {
     const unitUSD = getCartItemUnitPriceUSD(item);
@@ -643,11 +827,54 @@ function saveStoreConfig(e) {
   updateDynamicPriceLabels();
   closeModal(modalSettings);
   showToast(`Configurações salvas! Dólar: R$ ${storeConfig.exchangeRate.toFixed(2).replace('.', ',')}`);
-  renderProducts();
+  renderFeaturedCarousel();
+  applyFilters();
   renderCart();
 
   if (storeConfig.autoRate) {
     fetchLiveExchangeRate();
+  }
+}
+
+async function publishConfigToCloud() {
+  const password = (adminPasswordInput?.value || '').trim();
+  if (cloudConfigState.passwordProtected && !password) {
+    showToast('Digite a senha de administrador primeiro.');
+    adminPasswordInput?.focus();
+    return;
+  }
+
+  const cfg = readAdminFormToConfig();
+  storeConfig = cfg;
+
+  try {
+    const res = await fetch('/api/config', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(password ? { 'Authorization': `Bearer ${password}` } : {})
+      },
+      body: JSON.stringify({ config: cfg })
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      showToast(data?.error || 'Falha ao publicar na nuvem.');
+      return;
+    }
+
+    localStorage.removeItem('loja_tete_admin_override');
+    serverStoreConfig = deepCloneConfig(cfg);
+    if (adminPreviewBadge) adminPreviewBadge.hidden = true;
+    cloudConfigState.source = data.source || 'cloud';
+    updateCloudStatusUI();
+    applyPromoBanner();
+    updateDynamicPriceLabels();
+    renderFeaturedCarousel();
+    applyFilters();
+    renderCart();
+    showToast('Publicado na nuvem! Todos os clientes já veem as mudanças.');
+  } catch {
+    showToast('Erro de conexão ao publicar na nuvem.');
   }
 }
 
@@ -675,7 +902,8 @@ function resetStoreConfigToServer() {
   populateAdminForm();
   applyPromoBanner();
   updateDynamicPriceLabels();
-  renderProducts();
+  renderFeaturedCarousel();
+  applyFilters();
   renderCart();
   showToast('Configurações restauradas para o padrão do servidor.');
 }
@@ -688,7 +916,320 @@ function exitAdminMode() {
   const url = new URL(window.location.href);
   url.searchParams.delete('admin');
   window.history.replaceState({}, '', url.toString());
+  applyFilters();
   showToast('Modo Admin encerrado.');
+}
+
+// === Histórico de Pedidos (Local + Nuvem /api/orders) ===
+function loadLocalOrders() {
+  try {
+    const raw = localStorage.getItem('loja_tete_orders_history');
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) ordersHistory = parsed;
+    }
+  } catch {
+    ordersHistory = [];
+  }
+}
+
+function saveLocalOrder(record) {
+  ordersHistory.unshift(record);
+  ordersHistory = ordersHistory.slice(0, 100);
+  try {
+    localStorage.setItem('loja_tete_orders_history', JSON.stringify(ordersHistory));
+  } catch {
+    // ignore
+  }
+}
+
+async function logOrderToServer(record) {
+  saveLocalOrder(record);
+  try {
+    await fetch('/api/orders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(record)
+    });
+  } catch {
+    // non-blocking
+  }
+}
+
+async function fetchCloudOrders() {
+  const password = (adminPasswordInput?.value || '').trim();
+  try {
+    const res = await fetch('/api/orders', {
+      headers: password ? { 'Authorization': `Bearer ${password}` } : {}
+    });
+    if (!res.ok) {
+      if (res.status === 401) showToast('Informe a senha na aba Nuvem para carregar pedidos da nuvem.');
+      return;
+    }
+    const data = await res.json();
+    if (Array.isArray(data.orders) && data.orders.length > 0) {
+      ordersHistory = data.orders;
+      renderAdminOrders();
+      showToast(`${data.orders.length} pedidos carregados.`);
+    } else {
+      renderAdminOrders();
+    }
+  } catch {
+    renderAdminOrders();
+  }
+}
+
+function renderAdminOrders() {
+  if (!adminOrdersList || !adminOrdersSummary) return;
+  const totalOrders = ordersHistory.length;
+  const totalBRL = ordersHistory.reduce((acc, o) => acc + (Number(o.totalBRL) || 0), 0);
+  const totalPieces = ordersHistory.reduce((acc, o) => acc + (Number(o.pieces) || 0), 0);
+
+  adminOrdersSummary.innerHTML = `
+    <span>Pedidos: ${totalOrders}</span>
+    <span>• Peças: ${totalPieces}</span>
+    <span>• Volume: R$ ${totalBRL.toFixed(2).replace('.', ',')}</span>
+  `;
+
+  if (totalOrders === 0) {
+    adminOrdersList.innerHTML = '<div class="admin-order-row"><span>Nenhum pedido registrado ainda.</span></div>';
+    return;
+  }
+
+  adminOrdersList.innerHTML = ordersHistory.slice(0, 30).map(o => {
+    const dt = o.createdAt ? new Date(o.createdAt).toLocaleString('pt-BR') : '';
+    return `
+      <div class="admin-order-row">
+        <div>
+          <strong>${escapeHtml(o.orderCode)}</strong> — ${escapeHtml(o.customerName)} (${o.pieces} un.)
+          ${o.couponCode ? `<span>[Cupom: ${escapeHtml(o.couponCode)}]</span>` : ''}
+          <div style="color:var(--text-muted); font-size:11px;">${escapeHtml(dt)}</div>
+        </div>
+        <div style="text-align:right;">
+          <strong>R$ ${Number(o.totalBRL || 0).toFixed(2).replace('.', ',')}</strong>
+          <div style="color:var(--text-muted); font-size:11px;">$${Number(o.totalUSD || 0).toFixed(2)} USD</div>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function exportOrdersCsv() {
+  if (ordersHistory.length === 0) {
+    showToast('Nenhum pedido para exportar.');
+    return;
+  }
+  const headers = ['Codigo', 'Data', 'Cliente', 'Endereco', 'Pecas', 'Cupom', 'TotalUSD', 'TotalBRL', 'Canal', 'Itens'];
+  const rows = ordersHistory.map(o => [
+    o.orderCode, o.createdAt, o.customerName, o.customerAddress || '',
+    o.pieces, o.couponCode || '', Number(o.totalUSD || 0).toFixed(2),
+    Number(o.totalBRL || 0).toFixed(2), o.channel || 'whatsapp', (o.itemsSummary || '').replace(/\n/g, ' | ')
+  ].map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(','));
+
+  const csv = [headers.join(','), ...rows].join('\n');
+  const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'pedidos-loja-tete.csv';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+  showToast('CSV de pedidos exportado!');
+}
+
+// === Controle de Vitrine no Admin (Destacar / Ocultar Produto) ===
+function toggleFeaturedProduct(productId) {
+  const idStr = String(productId);
+  const idx = storeConfig.featuredIds.indexOf(idStr);
+  if (idx > -1) {
+    storeConfig.featuredIds.splice(idx, 1);
+    showToast('Removido dos Destaques.');
+  } else {
+    storeConfig.featuredIds.unshift(idStr);
+    showToast('Marcado como Destaque!');
+  }
+  persistLocalAdminOverride();
+  renderFeaturedCarousel();
+  renderProducts();
+}
+
+function toggleHiddenProduct(productId) {
+  const idStr = String(productId);
+  const idx = storeConfig.hiddenIds.indexOf(idStr);
+  if (idx > -1) {
+    storeConfig.hiddenIds.splice(idx, 1);
+    showToast('Produto visível novamente.');
+  } else {
+    storeConfig.hiddenIds.push(idStr);
+    showToast('Produto ocultado para visitantes.');
+  }
+  persistLocalAdminOverride();
+  renderFeaturedCarousel();
+  applyFilters();
+}
+
+// === Vitrine de Destaques ===
+function renderFeaturedCarousel() {
+  if (!featuredSection || !featuredTrack || allProducts.length === 0) return;
+
+  const hiddenSet = new Set(storeConfig.hiddenIds || []);
+  let featuredList = [];
+
+  if (Array.isArray(storeConfig.featuredIds) && storeConfig.featuredIds.length > 0) {
+    featuredList = storeConfig.featuredIds
+      .map(id => allProducts.find(p => String(p.id) === String(id)))
+      .filter(p => p && !hiddenSet.has(String(p.id)));
+  }
+
+  if (featuredList.length < 8) {
+    const usedIds = new Set(featuredList.map(p => String(p.id)));
+    for (const term of DEFAULT_FEATURED_TERMS) {
+      const found = allProducts.find(p => {
+        const idStr = String(p.id);
+        if (usedIds.has(idStr) || hiddenSet.has(idStr)) return false;
+        const hay = normalizeText(`${p.model || ''} ${p.title || ''}`);
+        return hay.includes(term);
+      });
+      if (found) {
+        usedIds.add(String(found.id));
+        featuredList.push(found);
+      }
+      if (featuredList.length >= 10) break;
+    }
+  }
+
+  if (featuredList.length === 0) {
+    featuredSection.hidden = true;
+    return;
+  }
+
+  featuredSection.hidden = false;
+  featuredTrack.innerHTML = featuredList.map(prod => {
+    const prodId = String(prod.id);
+    const priceUSD = getBaseTypePriceUSD(prod.item_type || 'fan');
+    const priceBRL = priceUSD * storeConfig.exchangeRate;
+    const imgSrc = prod.image
+      ? `/proxy-img?url=${encodeURIComponent(prod.image)}`
+      : 'https://placehold.co/300x300?text=Camisa';
+    const title = prod.model || prod.title || 'Camisa';
+    return `
+      <button type="button" class="featured-card" data-featured-id="${escapeHtml(prodId)}">
+        <img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(title)}" loading="lazy" decoding="async" referrerpolicy="no-referrer"
+             onerror="this.onerror=null; this.src='https://placehold.co/300x300?text=Sem+Foto';">
+        <div class="featured-card-body">
+          <div class="featured-card-title">${escapeHtml(title)}</div>
+          <div class="featured-card-price">$${priceUSD.toFixed(2)} • R$ ${priceBRL.toFixed(2).replace('.', ',')}</div>
+        </div>
+      </button>
+    `;
+  }).join('');
+}
+
+// === Galeria Completa do Álbum (/api/yupoo-album) ===
+function renderLightboxCurrent() {
+  if (!lightboxImg || galleryImages.length === 0) return;
+  const currentUrl = galleryImages[galleryIndex];
+  lightboxImg.src = currentUrl;
+  if (lightboxCounter) {
+    lightboxCounter.textContent = `${galleryIndex + 1} / ${galleryImages.length}`;
+  }
+  const hasMultiple = galleryImages.length > 1;
+  if (lightboxPrevBtn) lightboxPrevBtn.hidden = !hasMultiple;
+  if (lightboxNextBtn) lightboxNextBtn.hidden = !hasMultiple;
+
+  if (lightboxThumbs) {
+    if (!hasMultiple) {
+      lightboxThumbs.hidden = true;
+      lightboxThumbs.innerHTML = '';
+    } else {
+      lightboxThumbs.hidden = false;
+      lightboxThumbs.innerHTML = galleryImages.map((src, idx) => `
+        <img src="${escapeHtml(src)}" alt="Foto ${idx + 1}" class="lightbox-thumb ${idx === galleryIndex ? 'active' : ''}" data-thumb-idx="${idx}" referrerpolicy="no-referrer">
+      `).join('');
+    }
+  }
+}
+
+async function openProductGallery(product, fallbackSrc, triggerEl) {
+  if (!modalLightbox || !lightboxImg) return;
+  const caption = product ? (product.model || product.title) : '';
+  galleryImages = [fallbackSrc];
+  galleryIndex = 0;
+
+  if (lightboxCaption) lightboxCaption.textContent = caption;
+  renderLightboxCurrent();
+  openModal(modalLightbox, triggerEl);
+
+  if (product && product.yupoo_url) {
+    if (lightboxCounter) lightboxCounter.textContent = t('loadingGallery');
+    try {
+      const res = await fetch(`/api/yupoo-album?url=${encodeURIComponent(product.yupoo_url)}`);
+      if (!res.ok) throw new Error('album err');
+      const data = await res.json();
+      if (Array.isArray(data.images) && data.images.length > 0) {
+        const proxied = data.images.map(u => `/proxy-img?url=${encodeURIComponent(u)}`);
+        // Mantém a capa como primeira se não estiver na lista
+        galleryImages = proxied;
+        galleryIndex = 0;
+        if (modalLightbox.classList.contains('active')) {
+          renderLightboxCurrent();
+        }
+        return;
+      }
+    } catch {
+      // fallback para imagem única
+    }
+    if (modalLightbox.classList.contains('active')) {
+      renderLightboxCurrent();
+    }
+  }
+}
+
+function stepGallery(delta) {
+  if (galleryImages.length <= 1) return;
+  galleryIndex = (galleryIndex + delta + galleryImages.length) % galleryImages.length;
+  renderLightboxCurrent();
+}
+
+// === Autocomplete de Busca ===
+function renderSearchSuggestions(query) {
+  if (!searchSuggestions) return;
+  const norm = normalizeText(query.trim());
+  if (norm.length < 2 || allProducts.length === 0) {
+    searchSuggestions.hidden = true;
+    searchSuggestions.innerHTML = '';
+    return;
+  }
+
+  const hiddenSet = new Set(storeConfig.hiddenIds || []);
+  const matches = [];
+  const seenTitles = new Set();
+  for (const p of allProducts) {
+    if (!isAdminMode && hiddenSet.has(String(p.id))) continue;
+    const label = p.model || p.title || '';
+    const normLabel = normalizeText(label);
+    if (normLabel.includes(norm) && !seenTitles.has(normLabel)) {
+      seenTitles.add(normLabel);
+      matches.push(label);
+      if (matches.length >= 6) break;
+    }
+  }
+
+  if (matches.length === 0) {
+    searchSuggestions.hidden = true;
+    searchSuggestions.innerHTML = '';
+    return;
+  }
+
+  searchSuggestions.innerHTML = matches.map(m => `
+    <button type="button" class="suggestion-item" role="option" data-suggestion="${escapeHtml(m)}">
+      <i class="fa-solid fa-magnifying-glass" aria-hidden="true" style="color:var(--text-light); font-size:11px;"></i>
+      <span>${escapeHtml(m)}</span>
+    </button>
+  `).join('');
+  searchSuggestions.hidden = false;
 }
 
 // === Favoritos ===
@@ -697,9 +1238,7 @@ function loadFavoritesFromStorage() {
     const raw = localStorage.getItem('loja_tete_favorites');
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) {
-        favorites = new Set(parsed.map(String));
-      }
+      if (Array.isArray(parsed)) favorites = new Set(parsed.map(String));
     }
   } catch {
     favorites = new Set();
@@ -711,15 +1250,13 @@ function saveFavoritesToStorage() {
   try {
     localStorage.setItem('loja_tete_favorites', JSON.stringify(Array.from(favorites)));
   } catch {
-    // ignore storage errors
+    // ignore
   }
   updateFavoritesBadge();
 }
 
 function updateFavoritesBadge() {
-  if (favCountBadge) {
-    favCountBadge.textContent = String(favorites.size);
-  }
+  if (favCountBadge) favCountBadge.textContent = String(favorites.size);
 }
 
 function toggleFavorite(productId, btnEl) {
@@ -738,14 +1275,9 @@ function toggleFavorite(productId, btnEl) {
     btnEl.classList.toggle('is-fav', added);
     btnEl.setAttribute('aria-pressed', String(added));
     const icon = btnEl.querySelector('i');
-    if (icon) {
-      icon.className = added ? 'fa-solid fa-heart' : 'fa-regular fa-heart';
-    }
+    if (icon) icon.className = added ? 'fa-solid fa-heart' : 'fa-regular fa-heart';
   }
-
-  if (activeCategory === 'favorites') {
-    applyFilters();
-  }
+  if (activeCategory === 'favorites') applyFilters();
 }
 
 // === Compartilhar Produto (Deep Link) ===
@@ -755,20 +1287,15 @@ async function shareProduct(productId) {
   const title = product ? (product.model || product.title) : storeConfig.name;
 
   trackEvent('share_product', { productId: String(productId) });
-
   if (navigator.share) {
     try {
       await navigator.share({ title, url: shareUrl });
       return;
     } catch {
-      // fallback to clipboard
+      // fallback
     }
   }
-
-  const copied = await copyTextToClipboard(shareUrl);
-  if (copied) {
-    showToast(t('linkCopied'));
-  }
+  if (await copyTextToClipboard(shareUrl)) showToast(t('linkCopied'));
 }
 
 function clearDeepLink() {
@@ -792,20 +1319,16 @@ function loadCustomerFromStorage() {
       if (savedAddr) customerAddressInput.value = savedAddr;
     }
   } catch {
-    // ignore storage errors
+    // ignore
   }
 }
 
 function saveCustomerToStorage() {
   try {
-    if (customerNameInput) {
-      localStorage.setItem('loja_tete_customer_name', customerNameInput.value.trim());
-    }
-    if (customerAddressInput) {
-      localStorage.setItem('loja_tete_customer_address', customerAddressInput.value.trim());
-    }
+    if (customerNameInput) localStorage.setItem('loja_tete_customer_name', customerNameInput.value.trim());
+    if (customerAddressInput) localStorage.setItem('loja_tete_customer_address', customerAddressInput.value.trim());
   } catch {
-    // ignore storage errors
+    // ignore
   }
 }
 
@@ -833,31 +1356,29 @@ function applyLanguage(lang) {
   });
 
   updateDynamicPriceLabels();
-
-  if (closeLightboxModal) {
-    closeLightboxModal.setAttribute('aria-label', t('closeLightbox'));
-  }
+  if (floatingWhatsappBtn) floatingWhatsappBtn.title = t('quickWaTooltip');
+  if (closeLightboxModal) closeLightboxModal.setAttribute('aria-label', t('closeLightbox'));
 
   const titleEl = document.querySelector('title[data-i18n]');
   if (titleEl) titleEl.textContent = t('siteTitle');
   document.title = t('siteTitle');
 
   if (allProducts.length > 0) {
+    renderFeaturedCarousel();
     renderProducts();
     updateProductsCount();
   }
   renderCart();
 }
 
-// === Buscar Produtos (products.json + Sync Automático via /api/yupoo) ===
+// === Buscar Produtos ===
 async function fetchYupooProducts() {
   try {
     const response = await fetch('/api/yupoo');
     if (!response.ok) return [];
     const data = await response.json();
     return Array.isArray(data) ? data : [];
-  } catch (err) {
-    console.warn('Yupoo sync indisponível:', err);
+  } catch {
     return [];
   }
 }
@@ -884,7 +1405,6 @@ function mergeCatalogProducts(baseList, liveList) {
 
 async function fetchProducts() {
   let loadedFromJson = false;
-
   try {
     const localRes = await fetch('/products.json');
     if (localRes.ok) {
@@ -892,18 +1412,20 @@ async function fetchProducts() {
       if (Array.isArray(data) && data.length > 0) {
         allProducts = data;
         loadedFromJson = true;
+        renderFeaturedCarousel();
         applyFilters();
         setupCatalogStats();
       }
     }
   } catch {
-    // continua para fallback Yupoo
+    // continua para Yupoo
   }
 
   const liveItems = await fetchYupooProducts();
   if (liveItems.length > 0) {
     if (!loadedFromJson) {
       allProducts = liveItems;
+      renderFeaturedCarousel();
       applyFilters();
       setupCatalogStats();
       return;
@@ -911,6 +1433,7 @@ async function fetchProducts() {
     const merged = mergeCatalogProducts(allProducts, liveItems);
     if (merged !== allProducts) {
       allProducts = merged;
+      renderFeaturedCarousel();
       applyFilters();
       setupCatalogStats();
     }
@@ -932,25 +1455,17 @@ async function fetchProducts() {
 
 function setupCatalogStats() {
   const statEl = document.getElementById('catalog-total-stat');
-  if (statEl) {
-    statEl.textContent = allProducts.length.toLocaleString('pt-BR');
-  }
+  if (statEl) statEl.textContent = allProducts.length.toLocaleString('pt-BR');
 }
 
-// === Filtros (Deep Link + Busca + Categorias + Favoritos + Ligas + Ordenação) ===
+// === Filtros ===
 function matchesCategory(prod, cat) {
   if (cat === 'all') return true;
   if (cat === 'favorites') return favorites.has(String(prod.id));
   const type = prod.item_type || 'fan';
-  if (cat === 'long_sleeve') {
-    return type === 'long_sleeve' || type === 'fan_long_sleeve' || type === 'retro_long_sleeve';
-  }
-  if (cat === 'training') {
-    return type === 'training_kit' || type === 'tracksuit_full_zip' || type === 'tracksuit_zip';
-  }
-  if (cat === 'kids') {
-    return type === 'kids' || type === 'kids_retro';
-  }
+  if (cat === 'long_sleeve') return type === 'long_sleeve' || type === 'fan_long_sleeve' || type === 'retro_long_sleeve';
+  if (cat === 'training') return type === 'training_kit' || type === 'tracksuit_full_zip' || type === 'tracksuit_zip';
+  if (cat === 'kids') return type === 'kids' || type === 'kids_retro';
   return type === cat;
 }
 
@@ -964,6 +1479,7 @@ function matchesLeague(prod, league) {
 
 function applyFilters() {
   const query = searchInput ? normalizeText(searchInput.value.trim()) : '';
+  const hiddenSet = new Set(storeConfig.hiddenIds || []);
   currentPage = 1;
 
   if (deepLinkProductId) {
@@ -981,6 +1497,7 @@ function applyFilters() {
   if (deeplinkBanner) deeplinkBanner.hidden = true;
 
   filteredProducts = allProducts.filter(p => {
+    if (!isAdminMode && hiddenSet.has(String(p.id))) return false;
     if (!matchesCategory(p, activeCategory)) return false;
     if (!matchesLeague(p, activeLeague)) return false;
     if (!query) return true;
@@ -1008,7 +1525,7 @@ function updateProductsCount() {
   }
 }
 
-// === Renderizar Produtos ===
+// === Renderizar Produtos (com LCP otimizado e controles Admin opcionais) ===
 function renderProducts() {
   productsGrid.innerHTML = '';
   const startIndex = (currentPage - 1) * ITEMS_PER_PAGE;
@@ -1028,15 +1545,22 @@ function renderProducts() {
 
   const fragment = document.createDocumentFragment();
   const typeKeys = Object.keys(storeConfig.prices);
+  const featuredSet = new Set(storeConfig.featuredIds || []);
+  const hiddenSet = new Set(storeConfig.hiddenIds || []);
+
   const persoLabel = t('optPersonalization').replace(/\(\+\d+(?:\.\d+)?\$\)/, `(+${formatUsdShort(getAddonPriceUSD('personalization'))}$)`);
   const patchLabel = t('optPatch').replace(/\(\+\d+(?:\.\d+)?\$\)/, `(+${formatUsdShort(getAddonPriceUSD('patch'))}$)`);
   const sponsorLabel = t('optFullSponsor').replace(/\(\+\d+(?:\.\d+)?\$\)/, `(+${formatUsdShort(getAddonPriceUSD('full_sponsor'))}$)`);
 
-  pageItems.forEach(prod => {
+  pageItems.forEach((prod, idx) => {
     const prodId = String(prod.id);
     const isFav = favorites.has(prodId);
+    const isFeat = featuredSet.has(prodId);
+    const isHid = hiddenSet.has(prodId);
+    const isLcp = currentPage === 1 && idx < 4;
+
     const card = document.createElement('div');
-    card.className = 'product-card';
+    card.className = `product-card${isAdminMode && isHid ? ' is-admin-hidden' : ''}`;
     card.setAttribute('data-id', prodId);
 
     const defaultType = prod.item_type || 'fan';
@@ -1058,6 +1582,15 @@ function renderProducts() {
     const safeYupooHref = escapeHtml(safeExternalUrl(prod.yupoo_url));
     const safeModel = escapeHtml(prod.model || prod.title || 'Camisa');
 
+    const adminCardButtons = isAdminMode ? `
+      <button type="button" class="card-action-icon btn-admin-star ${isFeat ? 'is-featured' : ''}" data-id="${escapeHtml(prodId)}" title="Destacar na vitrine">
+        <i class="${isFeat ? 'fa-solid' : 'fa-regular'} fa-star" aria-hidden="true"></i>
+      </button>
+      <button type="button" class="card-action-icon btn-admin-hide ${isHid ? 'is-hidden-prod' : ''}" data-id="${escapeHtml(prodId)}" title="${isHid ? 'Mostrar produto' : 'Ocultar produto'}">
+        <i class="fa-solid ${isHid ? 'fa-eye-slash' : 'fa-eye'}" aria-hidden="true"></i>
+      </button>
+    ` : '';
+
     card.innerHTML = `
       <div class="product-image-container">
         <div class="card-floating-actions">
@@ -1067,21 +1600,24 @@ function renderProducts() {
           <button type="button" class="card-action-icon btn-share-product" data-id="${escapeHtml(prodId)}" aria-label="${escapeHtml(t('shareProduct'))}" title="${escapeHtml(t('shareProduct'))}">
             <i class="fa-solid fa-share-nodes" aria-hidden="true"></i>
           </button>
+          ${adminCardButtons}
         </div>
         <img
           src="${escapeHtml(imgSrc)}"
           alt="${safeModel}"
           class="product-img"
+          data-id="${escapeHtml(prodId)}"
           data-zoom-src="${escapeHtml(imgSrc)}"
           data-zoom-title="${safeModel}"
-          loading="lazy"
+          loading="${isLcp ? 'eager' : 'lazy'}"
+          fetchpriority="${isLcp ? 'high' : 'auto'}"
           decoding="async"
           referrerpolicy="no-referrer"
           onerror="this.onerror=null; this.src='https://placehold.co/400x400?text=Sem+Foto';"
         >
-        <a href="${safeYupooHref}" target="_blank" rel="noopener noreferrer" class="product-badge-source" title="${escapeHtml(t('seeYupoo'))}">
-          <i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i> ${escapeHtml(t('seeYupoo'))}
-        </a>
+        <button type="button" class="product-badge-source btn-open-gallery" data-id="${escapeHtml(prodId)}" title="${escapeHtml(t('viewPhotos'))}">
+          <i class="fa-regular fa-images" aria-hidden="true"></i> ${escapeHtml(t('viewPhotos'))}
+        </button>
       </div>
 
       <div class="product-body">
@@ -1287,6 +1823,45 @@ function goToPage(page) {
   window.scrollTo({ top: 180, behavior: 'smooth' });
 }
 
+// === Cupons no Carrinho ===
+function applyCouponFromInput() {
+  if (!couponInput || !couponFeedback) return;
+  const code = couponInput.value.trim().toUpperCase();
+  if (!code) {
+    appliedCouponCode = '';
+    couponFeedback.hidden = true;
+    renderCart();
+    return;
+  }
+
+  const coupon = (storeConfig.coupons || []).find(c => c.active && c.code.toUpperCase() === code);
+  if (!coupon) {
+    appliedCouponCode = '';
+    couponFeedback.className = 'coupon-feedback err';
+    couponFeedback.textContent = t('couponInvalid');
+    couponFeedback.hidden = false;
+    renderCart();
+    return;
+  }
+
+  const totalPieces = cart.reduce((sum, item) => sum + item.quantity, 0);
+  if (totalPieces < (coupon.minPieces || 1)) {
+    appliedCouponCode = '';
+    couponFeedback.className = 'coupon-feedback err';
+    couponFeedback.textContent = t('couponMinPieces', String(coupon.minPieces || 1));
+    couponFeedback.hidden = false;
+    renderCart();
+    return;
+  }
+
+  appliedCouponCode = coupon.code;
+  couponFeedback.className = 'coupon-feedback ok';
+  couponFeedback.innerHTML = `<span><i class="fa-solid fa-check" aria-hidden="true"></i> ${escapeHtml(t('couponApplied', coupon.code))}</span><button type="button" id="btn-remove-coupon" style="background:none;border:none;color:inherit;cursor:pointer;text-decoration:underline;font-weight:700;">Remover</button>`;
+  couponFeedback.hidden = false;
+  showToast(t('couponApplied', coupon.code));
+  renderCart();
+}
+
 // === Carrinho ===
 function addToCart(productId) {
   const product = allProducts.find(p => String(p.id) === String(productId));
@@ -1395,6 +1970,9 @@ function renderCart() {
   const freeMin = getFreeShippingMinPieces();
 
   if (cart.length === 0) {
+    appliedCouponCode = '';
+    if (couponFeedback) couponFeedback.hidden = true;
+    if (discountDisplayRow) discountDisplayRow.hidden = true;
     cartItemsContainer.innerHTML = `
       <div class="empty-cart-state">
         <i class="fa-solid fa-basket-shopping" aria-hidden="true"></i>
@@ -1489,9 +2067,20 @@ function renderCart() {
   cartItemsContainer.innerHTML = '';
   cartItemsContainer.appendChild(fragment);
 
+  const { discountUSD, coupon } = getCouponDiscount(itemsTotalUSD, totalPieces);
+  if (discountDisplayRow && discountVal && discountLabelText) {
+    if (discountUSD > 0 && coupon) {
+      discountLabelText.textContent = t('discountLabel', coupon.code);
+      discountVal.textContent = `- $ ${discountUSD.toFixed(2)} (R$ ${(discountUSD * storeConfig.exchangeRate).toFixed(2).replace('.', ',')})`;
+      discountDisplayRow.hidden = false;
+    } else {
+      discountDisplayRow.hidden = true;
+    }
+  }
+
   const shippingUSD = calculateShipping(totalPieces);
   const shippingBRL = shippingUSD * storeConfig.exchangeRate;
-  const grandTotalUSD = itemsTotalUSD + shippingUSD;
+  const grandTotalUSD = Math.max(0, itemsTotalUSD - discountUSD) + shippingUSD;
   const grandTotalBRL = grandTotalUSD * storeConfig.exchangeRate;
   const grandTotalBRLText = `R$ ${grandTotalBRL.toFixed(2).replace('.', ',')}`;
 
@@ -1538,6 +2127,7 @@ function clearCart() {
   if (cart.length === 0) return;
   if (confirm(t('confirmClearCart'))) {
     cart = [];
+    appliedCouponCode = '';
     saveCartToStorage();
     renderCart();
     showToast(t('cartCleared'));
@@ -1556,12 +2146,12 @@ function loadCartFromStorage() {
       if (Array.isArray(parsed)) cart = parsed;
       renderCart();
     }
-  } catch (e) {
-    console.error('Falha ao restaurar carrinho:', e);
+  } catch {
+    // ignore
   }
 }
 
-// === Checkout WhatsApp & Copiar Pedido ===
+// === Checkout WhatsApp & Copiar Pedido + Registro Automático ===
 function buildWhatsAppOrderMessage() {
   if (cart.length === 0) {
     alert(t('alertEmptyCart'));
@@ -1583,6 +2173,7 @@ function buildWhatsAppOrderMessage() {
   let totalPieces = 0;
   let itemsTotalUSD = 0;
   let itemsText = '';
+  const summaryLines = [];
 
   cart.forEach((item, idx) => {
     totalPieces += item.quantity;
@@ -1594,6 +2185,7 @@ function buildWhatsAppOrderMessage() {
     const typeLabel = getTypeLabel(item.typeKey || 'fan');
     const sizeLabel = getSizeLabel(item.size);
     const surcharge = getSizeSurchargeUSD(item.size);
+    summaryLines.push(`${item.quantity}x ${item.model} (${item.size})`);
 
     itemsText += `${idx + 1}️⃣ *${item.model}*\n`;
     itemsText += `   👕 ${t('waType')} *${typeLabel}*\n`;
@@ -1615,15 +2207,20 @@ function buildWhatsAppOrderMessage() {
     itemsText += `\n`;
   });
 
+  const { discountUSD, coupon } = getCouponDiscount(itemsTotalUSD, totalPieces);
   const shippingUSD = calculateShipping(totalPieces);
   const shippingBRL = shippingUSD * storeConfig.exchangeRate;
-  const grandTotalUSD = itemsTotalUSD + shippingUSD;
+  const grandTotalUSD = Math.max(0, itemsTotalUSD - discountUSD) + shippingUSD;
   const grandTotalBRL = grandTotalUSD * storeConfig.exchangeRate;
   const orderCode = generateOrderCode();
 
   const now = new Date();
   const locale = currentLang === 'zh' ? 'zh-CN' : (currentLang === 'en' ? 'en-US' : 'pt-BR');
   const dateStr = now.toLocaleDateString(locale) + ' - ' + now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+  const discountLine = discountUSD > 0 && coupon
+    ? `🎟️ *Cupom (${coupon.code}):* - $ ${discountUSD.toFixed(2)} USD (≈ - R$ ${(discountUSD * storeConfig.exchangeRate).toFixed(2).replace('.', ',')})\n`
+    : '';
 
   const message =
     `🛍️ *${t('waTitle')} - ${storeConfig.name.toUpperCase()}*
@@ -1640,7 +2237,7 @@ ${orderNotes ? `• ${t('waNotes')} ${orderNotes}\n` : ''}━━━━━━━�
 
 ${itemsText}━━━━━━━━━━━━━━━━━━━
 📊 *${t('waSubtotalItems')}* $ ${itemsTotalUSD.toFixed(2)} USD (≈ R$ ${(itemsTotalUSD * storeConfig.exchangeRate).toFixed(2).replace('.', ',')})
-🚚 *${t('waShipping')}* ${shippingUSD === 0 ? t('waShippingFree') : `$ ${shippingUSD.toFixed(2)} USD (≈ R$ ${shippingBRL.toFixed(2).replace('.', ',')})`}
+${discountLine}🚚 *${t('waShipping')}* ${shippingUSD === 0 ? t('waShippingFree') : `$ ${shippingUSD.toFixed(2)} USD (≈ R$ ${shippingBRL.toFixed(2).replace('.', ',')})`}
 ━━━━━━━━━━━━━━━━━━━
 💵 *${t('waTotalUSD')} $ ${grandTotalUSD.toFixed(2)} USD*
 💰 *${t('waTotalBRL')} R$ ${grandTotalBRL.toFixed(2).replace('.', ',')}*
@@ -1648,17 +2245,35 @@ ${itemsText}━━━━━━━━━━━━━━━━━━━
 
 ${t('waFooter')}`;
 
-  return { message, orderCode, totalPieces, grandTotalUSD };
+  return {
+    message,
+    record: {
+      orderCode,
+      createdAt: now.toISOString(),
+      customerName,
+      customerAddress,
+      pieces: totalPieces,
+      subtotalUSD: Number(itemsTotalUSD.toFixed(2)),
+      discountUSD: Number(discountUSD.toFixed(2)),
+      couponCode: coupon ? coupon.code : '',
+      shippingUSD: Number(shippingUSD.toFixed(2)),
+      totalUSD: Number(grandTotalUSD.toFixed(2)),
+      totalBRL: Number(grandTotalBRL.toFixed(2)),
+      exchangeRate: storeConfig.exchangeRate,
+      itemsSummary: summaryLines.join(' | ')
+    }
+  };
 }
 
 function sendOrderToWhatsApp() {
   const order = buildWhatsAppOrderMessage();
   if (!order) return;
 
+  logOrderToServer({ ...order.record, channel: 'whatsapp' });
   trackEvent('checkout_whatsapp', {
-    orderCode: order.orderCode,
-    pieces: order.totalPieces,
-    totalUSD: Number(order.grandTotalUSD.toFixed(2))
+    orderCode: order.record.orderCode,
+    pieces: order.record.pieces,
+    totalUSD: order.record.totalUSD
   });
 
   const whatsappUrl = `https://wa.me/${storeConfig.phone}?text=${encodeURIComponent(order.message)}`;
@@ -1672,12 +2287,34 @@ async function copyOrderToClipboard() {
 
   const ok = await copyTextToClipboard(order.message);
   if (ok) {
+    logOrderToServer({ ...order.record, channel: 'copy' });
     trackEvent('checkout_copy', {
-      orderCode: order.orderCode,
-      pieces: order.totalPieces
+      orderCode: order.record.orderCode,
+      pieces: order.record.pieces
     });
     showToast(t('orderCopied'));
   }
+}
+
+// === Modais Institucionais (Trocas & Privacidade) ===
+function openPolicyModal(type, triggerEl) {
+  if (!modalPolicy || !policyModalTitle || !policyModalBody) return;
+  if (type === 'returns') {
+    policyModalTitle.textContent = t('returnsPolicyLink');
+    policyModalBody.innerHTML = `
+      <p class="policy-text"><strong>Defeito de fabricação:</strong> trocamos ou reembolsamos sem custo adicional mediante envio de foto/vídeo em até 7 dias após o recebimento.</p>
+      <p class="policy-text" style="margin-top:8px;"><strong>Camisas personalizadas (Nome/Número/Patches):</strong> por serem produzidas sob encomenda, não possuem troca por erro de tamanho — consulte sempre o <strong>Guia de Tamanhos</strong> antes de finalizar.</p>
+      <p class="policy-text" style="margin-top:8px;"><strong>Extravio ou atraso:</strong> todos os pedidos contam com código de rastreio e acompanhamento direto via WhatsApp.</p>
+    `;
+  } else {
+    policyModalTitle.textContent = t('privacyPolicyLink');
+    policyModalBody.innerHTML = `
+      <p class="policy-text"><strong>Uso dos dados (LGPD):</strong> seu nome, endereço e itens do carrinho são usados exclusivamente para montar e atender o seu pedido via WhatsApp.</p>
+      <p class="policy-text" style="margin-top:8px;"><strong>Armazenamento local:</strong> salvamos favoritos, carrinho e dados preenchidos apenas no navegador do seu dispositivo (<code>localStorage</code>) para sua comodidade.</p>
+      <p class="policy-text" style="margin-top:8px;"><strong>Sem venda de dados:</strong> nunca compartilhamos ou vendemos suas informações para terceiros.</p>
+    `;
+  }
+  openModal(modalPolicy, triggerEl);
 }
 
 // === Drawer & Modais ===
@@ -1713,22 +2350,13 @@ function closeModal(modal) {
   }
 }
 
-function openLightbox(src, caption, triggerEl) {
-  if (!modalLightbox || !lightboxImg) return;
-  lightboxImg.src = src;
-  lightboxImg.alt = caption || '';
-  if (lightboxCaption) lightboxCaption.textContent = caption || '';
-  openModal(modalLightbox, triggerEl);
-}
-
 // === Event Listeners ===
 function setupEventListeners() {
   let debounceTimeout;
   if (searchInput) {
     searchInput.addEventListener('input', () => {
-      if (clearSearchBtn) {
-        clearSearchBtn.style.display = searchInput.value ? 'flex' : 'none';
-      }
+      if (clearSearchBtn) clearSearchBtn.style.display = searchInput.value ? 'flex' : 'none';
+      renderSearchSuggestions(searchInput.value);
       clearTimeout(debounceTimeout);
       debounceTimeout = setTimeout(() => {
         if (deepLinkProductId) clearDeepLink();
@@ -1739,13 +2367,62 @@ function setupEventListeners() {
     });
   }
 
+  if (searchSuggestions) {
+    searchSuggestions.addEventListener('click', (e) => {
+      const btn = e.target.closest('.suggestion-item');
+      if (!btn || !searchInput) return;
+      searchInput.value = btn.getAttribute('data-suggestion') || '';
+      if (clearSearchBtn) clearSearchBtn.style.display = 'flex';
+      searchSuggestions.hidden = true;
+      applyFilters();
+    });
+  }
+
+  document.addEventListener('click', (e) => {
+    if (searchSuggestions && !e.target.closest('.search-box')) {
+      searchSuggestions.hidden = true;
+    }
+  });
+
+  if (popularSearches && searchInput) {
+    popularSearches.addEventListener('click', (e) => {
+      const btn = e.target.closest('.pop-term');
+      if (!btn) return;
+      searchInput.value = btn.getAttribute('data-term') || '';
+      if (clearSearchBtn) clearSearchBtn.style.display = 'flex';
+      if (searchSuggestions) searchSuggestions.hidden = true;
+      if (deepLinkProductId) clearDeepLink();
+      else applyFilters();
+    });
+  }
+
   if (clearSearchBtn && searchInput) {
     clearSearchBtn.addEventListener('click', () => {
       searchInput.value = '';
       clearSearchBtn.style.display = 'none';
+      if (searchSuggestions) searchSuggestions.hidden = true;
       applyFilters();
       searchInput.focus();
     });
+  }
+
+  // Destaques Carrossel
+  if (featuredTrack) {
+    featuredTrack.addEventListener('click', (e) => {
+      const card = e.target.closest('.featured-card');
+      if (!card) return;
+      const prodId = card.getAttribute('data-featured-id');
+      if (!prodId) return;
+      deepLinkProductId = prodId;
+      applyFilters();
+      document.getElementById('products-grid')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  }
+  if (featuredPrevBtn && featuredTrack) {
+    featuredPrevBtn.addEventListener('click', () => featuredTrack.scrollBy({ left: -380, behavior: 'smooth' }));
+  }
+  if (featuredNextBtn && featuredTrack) {
+    featuredNextBtn.addEventListener('click', () => featuredTrack.scrollBy({ left: 380, behavior: 'smooth' }));
   }
 
   if (categoryChips) {
@@ -1788,28 +2465,94 @@ function setupEventListeners() {
   if (customerNameInput) customerNameInput.addEventListener('blur', saveCustomerToStorage);
   if (customerAddressInput) customerAddressInput.addEventListener('blur', saveCustomerToStorage);
 
-  document.querySelectorAll('.lang-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      applyLanguage(btn.getAttribute('data-lang'));
+  // Cupom
+  if (btnApplyCoupon) btnApplyCoupon.addEventListener('click', applyCouponFromInput);
+  if (couponInput) {
+    couponInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        applyCouponFromInput();
+      }
     });
+  }
+  if (couponFeedback) {
+    couponFeedback.addEventListener('click', (e) => {
+      if (e.target.id === 'btn-remove-coupon') {
+        appliedCouponCode = '';
+        if (couponInput) couponInput.value = '';
+        couponFeedback.hidden = true;
+        renderCart();
+      }
+    });
+  }
+
+  document.querySelectorAll('.lang-btn').forEach(btn => {
+    btn.addEventListener('click', () => applyLanguage(btn.getAttribute('data-lang')));
   });
 
   // Abas do Painel Admin
   if (modalSettings) {
     modalSettings.addEventListener('click', (e) => {
       const tab = e.target.closest('.admin-tab');
-      if (!tab) return;
-      const target = tab.getAttribute('data-admin-tab');
-      modalSettings.querySelectorAll('.admin-tab').forEach(tb => {
-        const isAct = tb === tab;
-        tb.classList.toggle('active', isAct);
-        tb.setAttribute('aria-selected', String(isAct));
-      });
-      modalSettings.querySelectorAll('.admin-tab-panel').forEach(panel => {
-        panel.classList.toggle('active', panel.id === `admin-panel-${target}`);
-      });
+      if (tab) {
+        const target = tab.getAttribute('data-admin-tab');
+        modalSettings.querySelectorAll('.admin-tab').forEach(tb => {
+          const isAct = tb === tab;
+          tb.classList.toggle('active', isAct);
+          tb.setAttribute('aria-selected', String(isAct));
+        });
+        modalSettings.querySelectorAll('.admin-tab-panel').forEach(panel => {
+          panel.classList.toggle('active', panel.id === `admin-panel-${target}`);
+        });
+        if (target === 'orders') renderAdminOrders();
+        return;
+      }
+
+      const toggleCouponBtn = e.target.closest('.btn-toggle-coupon');
+      if (toggleCouponBtn) {
+        const idx = parseInt(toggleCouponBtn.getAttribute('data-idx'), 10);
+        if (storeConfig.coupons[idx]) {
+          storeConfig.coupons[idx].active = !storeConfig.coupons[idx].active;
+          renderAdminCouponsList();
+        }
+        return;
+      }
+
+      const delCouponBtn = e.target.closest('.btn-delete-coupon');
+      if (delCouponBtn) {
+        const idx = parseInt(delCouponBtn.getAttribute('data-idx'), 10);
+        storeConfig.coupons.splice(idx, 1);
+        renderAdminCouponsList();
+      }
     });
   }
+
+  if (btnAddCoupon) {
+    btnAddCoupon.addEventListener('click', () => {
+      const code = (document.getElementById('new-coupon-code')?.value || '').trim().toUpperCase();
+      const type = document.getElementById('new-coupon-type')?.value || 'percent';
+      const value = parseFloat(document.getElementById('new-coupon-value')?.value) || 0;
+      const minPieces = Math.max(1, parseInt(document.getElementById('new-coupon-min')?.value, 10) || 1);
+      if (!code || value <= 0) {
+        showToast('Informe um código e valor válidos para o cupom.');
+        return;
+      }
+      storeConfig.coupons = (storeConfig.coupons || []).filter(c => c.code !== code);
+      storeConfig.coupons.push({ code, type, value, minPieces, active: true, label: '' });
+      const codeInput = document.getElementById('new-coupon-code');
+      if (codeInput) codeInput.value = '';
+      renderAdminCouponsList();
+      showToast(`Cupom ${code} adicionado! Clique em Salvar ou Publicar.`);
+    });
+  }
+
+  [simCostUsd, simSellUsd, simQty].forEach(el => {
+    if (el) el.addEventListener('input', updateProfitSimulator);
+  });
+
+  if (btnRefreshOrders) btnRefreshOrders.addEventListener('click', fetchCloudOrders);
+  if (btnExportOrdersCsv) btnExportOrdersCsv.addEventListener('click', exportOrdersCsv);
+  if (btnPublishCloud) btnPublishCloud.addEventListener('click', publishConfigToCloud);
 
   // Abas do Guia de Tamanhos
   if (modalSizeGuide) {
@@ -1828,7 +2571,7 @@ function setupEventListeners() {
     });
   }
 
-  // Atalho secreto: 5 cliques rápidos no ícone da loja no rodapé abrem o Modo Admin
+  // Atalho secreto no rodapé (5 cliques)
   if (footerAdminTrigger) {
     let secretClicks = 0;
     let secretTimer = null;
@@ -1842,6 +2585,7 @@ function setupEventListeners() {
         isAdminMode = true;
         applyAdminVisibility();
         populateAdminForm();
+        applyFilters();
         openModal(modalSettings, footerAdminTrigger);
         showToast('Modo Admin ativado!');
       }
@@ -1871,6 +2615,18 @@ function setupEventListeners() {
   });
 
   productsGrid.addEventListener('click', (e) => {
+    const starBtn = e.target.closest('.btn-admin-star');
+    if (starBtn) {
+      toggleFeaturedProduct(starBtn.getAttribute('data-id'));
+      return;
+    }
+
+    const hideBtn = e.target.closest('.btn-admin-hide');
+    if (hideBtn) {
+      toggleHiddenProduct(hideBtn.getAttribute('data-id'));
+      return;
+    }
+
     const favBtn = e.target.closest('.btn-favorite');
     if (favBtn) {
       toggleFavorite(favBtn.getAttribute('data-id'), favBtn);
@@ -1889,13 +2645,14 @@ function setupEventListeners() {
       return;
     }
 
-    const zoomImg = e.target.closest('.product-img');
-    if (zoomImg) {
-      openLightbox(
-        zoomImg.getAttribute('data-zoom-src') || zoomImg.src,
-        zoomImg.getAttribute('data-zoom-title') || zoomImg.alt,
-        zoomImg
-      );
+    const galleryTrigger = e.target.closest('.product-img, .btn-open-gallery');
+    if (galleryTrigger) {
+      const prodId = galleryTrigger.getAttribute('data-id');
+      const prod = allProducts.find(p => String(p.id) === String(prodId));
+      const fallbackSrc = prod && prod.image
+        ? `/proxy-img?url=${encodeURIComponent(prod.image)}`
+        : (galleryTrigger.src || '');
+      openProductGallery(prod, fallbackSrc, galleryTrigger);
       return;
     }
 
@@ -1945,13 +2702,11 @@ function setupEventListeners() {
       updateCartItemQty(parseInt(plusBtn.getAttribute('data-index'), 10), 1);
       return;
     }
-
     const minusBtn = e.target.closest('.btn-cart-minus');
     if (minusBtn) {
       updateCartItemQty(parseInt(minusBtn.getAttribute('data-index'), 10), -1);
       return;
     }
-
     const removeBtn = e.target.closest('.btn-remove-item');
     if (removeBtn) {
       removeFromCart(parseInt(removeBtn.getAttribute('data-index'), 10));
@@ -1962,12 +2717,60 @@ function setupEventListeners() {
   btnSendWhatsapp.addEventListener('click', sendOrderToWhatsApp);
   if (btnCopyOrder) btnCopyOrder.addEventListener('click', copyOrderToClipboard);
 
-  if (cartFloatingBtn) {
-    cartFloatingBtn.addEventListener('click', () => {
-      setCartDrawerOpen(!cartSidebar.classList.contains('open'));
+  // Botão Flutuante Atendimento Rápido WhatsApp
+  if (floatingWhatsappBtn) {
+    floatingWhatsappBtn.addEventListener('click', () => {
+      const msg = `Olá ${storeConfig.name}! Vim pelo catálogo online e gostaria de tirar uma dúvida.`;
+      window.open(`https://wa.me/${storeConfig.phone}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
     });
   }
 
+  // Galeria navegação
+  if (lightboxPrevBtn) lightboxPrevBtn.addEventListener('click', () => stepGallery(-1));
+  if (lightboxNextBtn) lightboxNextBtn.addEventListener('click', () => stepGallery(1));
+  if (lightboxThumbs) {
+    lightboxThumbs.addEventListener('click', (e) => {
+      const th = e.target.closest('.lightbox-thumb');
+      if (!th) return;
+      galleryIndex = parseInt(th.getAttribute('data-thumb-idx'), 10) || 0;
+      renderLightboxCurrent();
+    });
+  }
+
+  // Modais Institucionais (Rastreio & Políticas)
+  if (openTrackingBtn) openTrackingBtn.addEventListener('click', () => openModal(modalTracking, openTrackingBtn));
+  if (closeTrackingModal) closeTrackingModal.addEventListener('click', () => closeModal(modalTracking));
+  if (backdropTracking) backdropTracking.addEventListener('click', () => closeModal(modalTracking));
+
+  if (btnTrackCorreios) {
+    btnTrackCorreios.addEventListener('click', () => {
+      const code = (trackingCodeInput?.value || '').trim().toUpperCase();
+      const url = code
+        ? `https://rastreamento.correios.com.br/app/index.php?objetos=${encodeURIComponent(code)}`
+        : 'https://rastreamento.correios.com.br/app/index.php';
+      window.open(url, '_blank', 'noopener,noreferrer');
+    });
+  }
+  if (btnTrack17) {
+    btnTrack17.addEventListener('click', () => {
+      const code = (trackingCodeInput?.value || '').trim().toUpperCase();
+      const url = code
+        ? `https://t.17track.net/pt#nums=${encodeURIComponent(code)}`
+        : 'https://t.17track.net/pt';
+      window.open(url, '_blank', 'noopener,noreferrer');
+    });
+  }
+
+  document.querySelectorAll('[data-policy]').forEach(btn => {
+    btn.addEventListener('click', () => openPolicyModal(btn.getAttribute('data-policy'), btn));
+  });
+  if (closePolicyModal) closePolicyModal.addEventListener('click', () => closeModal(modalPolicy));
+  if (backdropPolicy) backdropPolicy.addEventListener('click', () => closeModal(modalPolicy));
+
+  // Drawer & Back to Top
+  if (cartFloatingBtn) {
+    cartFloatingBtn.addEventListener('click', () => setCartDrawerOpen(!cartSidebar.classList.contains('open')));
+  }
   if (mobileCartScrollBtn) mobileCartScrollBtn.addEventListener('click', () => setCartDrawerOpen(true));
   if (closeCartDrawerBtn) closeCartDrawerBtn.addEventListener('click', () => setCartDrawerOpen(false));
   if (cartBackdrop) cartBackdrop.addEventListener('click', () => setCartDrawerOpen(false));
@@ -1976,9 +2779,7 @@ function setupEventListeners() {
     window.addEventListener('scroll', () => {
       btnBackToTop.classList.toggle('visible', window.scrollY > 400);
     }, { passive: true });
-    btnBackToTop.addEventListener('click', () => {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    });
+    btnBackToTop.addEventListener('click', () => window.scrollTo({ top: 0, behavior: 'smooth' }));
   }
 
   // Modal Admin Settings & Toolbar
@@ -2002,9 +2803,7 @@ function setupEventListeners() {
   if (btnFetchRateNow) {
     btnFetchRateNow.addEventListener('click', () => {
       const spreadVal = parseFloat(storeRateSpreadInput?.value);
-      if (Number.isFinite(spreadVal) && spreadVal >= 0) {
-        storeConfig.rateSpread = spreadVal;
-      }
+      if (Number.isFinite(spreadVal) && spreadVal >= 0) storeConfig.rateSpread = spreadVal;
       fetchLiveExchangeRate(true);
     });
   }
@@ -2012,36 +2811,31 @@ function setupEventListeners() {
   if (btnCopyAdminLink) {
     btnCopyAdminLink.addEventListener('click', async () => {
       const adminUrl = `${window.location.origin}${window.location.pathname}?admin=1`;
-      if (await copyTextToClipboard(adminUrl)) {
-        showToast('Link do Modo Admin copiado!');
-      }
+      if (await copyTextToClipboard(adminUrl)) showToast('Link do Modo Admin copiado!');
     });
   }
   if (btnResetStoreConfig) btnResetStoreConfig.addEventListener('click', resetStoreConfigToServer);
   if (btnExitAdminMode) btnExitAdminMode.addEventListener('click', exitAdminMode);
 
-  // Modal Size Guide
+  // Modal Size Guide & Lightbox
   if (openSizeGuideBtn) openSizeGuideBtn.addEventListener('click', () => openModal(modalSizeGuide, openSizeGuideBtn));
   if (closeSizeGuideModal) closeSizeGuideModal.addEventListener('click', () => closeModal(modalSizeGuide));
   if (backdropSizeGuide) backdropSizeGuide.addEventListener('click', () => closeModal(modalSizeGuide));
-
-  // Modal Lightbox
   if (closeLightboxModal) closeLightboxModal.addEventListener('click', () => closeModal(modalLightbox));
   if (backdropLightbox) backdropLightbox.addEventListener('click', () => closeModal(modalLightbox));
 
   document.addEventListener('keydown', (e) => {
+    if (modalLightbox && modalLightbox.classList.contains('active')) {
+      if (e.key === 'ArrowRight') { stepGallery(1); return; }
+      if (e.key === 'ArrowLeft') { stepGallery(-1); return; }
+    }
+
     if (e.key === 'Escape') {
-      if (modalLightbox && modalLightbox.classList.contains('active')) {
-        closeModal(modalLightbox);
-        return;
-      }
-      if (modalSizeGuide && modalSizeGuide.classList.contains('active')) {
-        closeModal(modalSizeGuide);
-        return;
-      }
-      if (modalSettings && modalSettings.classList.contains('active')) {
-        closeModal(modalSettings);
-        return;
+      for (const m of [modalLightbox, modalTracking, modalPolicy, modalSizeGuide, modalSettings]) {
+        if (m && m.classList.contains('active')) {
+          closeModal(m);
+          return;
+        }
       }
       if (cartSidebar && cartSidebar.classList.contains('open')) {
         setCartDrawerOpen(false);
@@ -2049,7 +2843,7 @@ function setupEventListeners() {
       }
     }
 
-    const activeModal = [modalSettings, modalSizeGuide].find(m => m && m.classList.contains('active'));
+    const activeModal = [modalSettings, modalSizeGuide, modalTracking, modalPolicy].find(m => m && m.classList.contains('active'));
     if (e.key === 'Tab' && activeModal) {
       const focusables = getFocusableElements(activeModal);
       if (focusables.length === 0) return;

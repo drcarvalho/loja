@@ -118,6 +118,37 @@ def infer_item_type(title: str) -> str:
     return "fan"
 
 
+_local_orders: "list[dict]" = []
+_local_orders_lock = threading.Lock()
+_album_cache: "dict[str, tuple[float, list]]" = {}
+_album_cache_lock = threading.Lock()
+ALBUM_CACHE_TTL_SECONDS = 3600.0
+
+
+def parse_yupoo_album_images(raw_html: str) -> list:
+    images = []
+    seen = set()
+    pattern = re.compile(
+        r'(?:data-origin-src|data-src|src)="((?:https?:)?//photo\.yupoo\.com/[^"]+)"',
+        re.IGNORECASE,
+    )
+    for m in pattern.finditer(raw_html):
+        url = html_lib.unescape(m.group(1))
+        if url.startswith("//"):
+            url = f"https:{url}"
+        if re.search(r"avatar|logo|icon|placeholder", url, re.IGNORECASE):
+            continue
+        norm = re.sub(r"/(?:square|small)\.(jpg|jpeg|png|webp)$", r"/medium.\1", url, flags=re.IGNORECASE)
+        key = norm.split("?")[0].lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        images.append(norm)
+        if len(images) >= 20:
+            break
+    return images
+
+
 def parse_yupoo_html(raw_html: str) -> list:
     items = []
     seen_ids = set()
@@ -228,7 +259,8 @@ class StoreRequestHandler(http.server.SimpleHTTPRequestHandler):
         try:
             self.send_response(204)
             self.send_header("Access-Control-Allow-Origin", "*")
-            self.send_header("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, HEAD, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
             self.end_headers()
         except (BrokenPipeError, ConnectionResetError):
             pass
@@ -247,6 +279,67 @@ class StoreRequestHandler(http.server.SimpleHTTPRequestHandler):
                     self.wfile.write(body)
             except (BrokenPipeError, ConnectionResetError):
                 pass
+            return
+
+        if parsed.path == "/api/yupoo-album":
+            params = urllib.parse.parse_qs(parsed.query)
+            album_url = params.get("url", [None])[0]
+            if not album_url:
+                self.send_json(400, {"error": "Missing 'url' query parameter"}, send_body=not is_head)
+                return
+            try:
+                target = urllib.parse.urlparse(album_url)
+            except Exception:
+                self.send_json(400, {"error": "URL inválida"}, send_body=not is_head)
+                return
+            host = (target.hostname or "").lower()
+            if target.scheme not in ("http", "https") or not (host == "yupoo.com" or host.endswith(".yupoo.com")):
+                self.send_json(400, {"error": "Domínio não permitido"}, send_body=not is_head)
+                return
+
+            now = time.monotonic()
+            with _album_cache_lock:
+                cached = _album_cache.get(album_url)
+                if cached and (now - cached[0]) < ALBUM_CACHE_TTL_SECONDS:
+                    self.send_json(200, {"images": cached[1]}, send_body=not is_head)
+                    return
+
+            try:
+                _, raw_bytes = _fetch_upstream_bytes(
+                    album_url,
+                    headers={"User-Agent": USER_AGENT, "Referer": f"{YUPOO_BASE_URL}/"},
+                    retries=2,
+                )
+                imgs = parse_yupoo_album_images(raw_bytes.decode("utf-8", errors="replace"))
+                with _album_cache_lock:
+                    _album_cache[album_url] = (time.monotonic(), imgs)
+                self.send_json(200, {"images": imgs}, send_body=not is_head)
+            except Exception:
+                self.send_json(502, {"error": "Failed to fetch album gallery"}, send_body=not is_head)
+            return
+
+        if parsed.path == "/api/config":
+            cfg_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "store-config.json")
+            cfg = None
+            if os.path.exists(cfg_path):
+                with open(cfg_path, "r", encoding="utf-8") as cf:
+                    cfg = json.load(cf)
+            self.send_json(
+                200,
+                {
+                    "cloudEnabled": True,
+                    "passwordProtected": bool(os.environ.get("ADMIN_PASSWORD")),
+                    "source": "local-dev",
+                    "config": cfg,
+                },
+                send_body=not is_head,
+            )
+            return
+
+        if parsed.path == "/api/orders":
+            with _local_orders_lock:
+                orders_copy = list(_local_orders)
+            self.send_json(200, {"cloudEnabled": True, "orders": orders_copy}, send_body=not is_head)
             return
 
         if parsed.path == "/api/rate":
@@ -461,6 +554,47 @@ class StoreRequestHandler(http.server.SimpleHTTPRequestHandler):
 
     def do_HEAD(self):
         self._handle_request(is_head=True)
+
+    def do_POST(self):
+        parsed = urllib.parse.urlparse(self.path)
+        content_len = int(self.headers.get("Content-Length", "0") or "0")
+        raw_body = self.rfile.read(min(content_len, 1024 * 1024)) if content_len > 0 else b"{}"
+        try:
+            body = json.loads(raw_body.decode("utf-8", errors="replace"))
+        except Exception:
+            self.send_json(400, {"error": "JSON inválido"})
+            return
+
+        if parsed.path == "/api/config":
+            admin_pw = os.environ.get("ADMIN_PASSWORD", "")
+            if admin_pw:
+                auth = self.headers.get("Authorization", "")
+                if auth != f"Bearer {admin_pw}":
+                    self.send_json(401, {"error": "Senha de administrador inválida."})
+                    return
+            payload = body.get("config", body) if isinstance(body, dict) else None
+            if not isinstance(payload, dict):
+                self.send_json(400, {"error": "Configuração ausente."})
+                return
+            cfg_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "store-config.json")
+            with open(cfg_path, "w", encoding="utf-8") as cf:
+                json.dump(payload, cf, indent=2, ensure_ascii=False)
+                cf.write("\n")
+            self.send_json(200, {"ok": True, "source": "local-dev", "updatedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
+            return
+
+        if parsed.path == "/api/orders":
+            if not isinstance(body, dict) or not body.get("orderCode"):
+                self.send_json(400, {"error": "Dados do pedido incompletos"})
+                return
+            body.setdefault("createdAt", time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
+            with _local_orders_lock:
+                _local_orders.insert(0, body)
+                del _local_orders[200:]
+            self.send_json(200, {"ok": True, "savedCloud": True, "orderCode": body.get("orderCode")})
+            return
+
+        self.send_json(404, {"error": "Not found"})
 
     def log_message(self, format, *args):
         sys.stderr.write(f"[server] {self.address_string()} - {format % args}\n")
