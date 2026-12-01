@@ -28,6 +28,35 @@
 </head>
 
 <body>
+  <!-- Barra Admin (visível apenas em ?admin=1) -->
+  <div id="admin-toolbar" class="admin-toolbar" hidden>
+    <div class="container admin-toolbar-inner">
+      <div class="admin-toolbar-status">
+        <i class="fa-solid fa-shield-halved" aria-hidden="true"></i>
+        <strong>Modo Admin</strong>
+        <span id="admin-preview-badge" class="admin-preview-pill" hidden>Prévia local ativa</span>
+      </div>
+      <div class="admin-toolbar-actions">
+        <button type="button" id="admin-bar-open-btn" class="admin-bar-btn primary">
+          <i class="fa-solid fa-sliders" aria-hidden="true"></i> Painel Admin
+        </button>
+        <button type="button" id="admin-bar-export-btn" class="admin-bar-btn">
+          <i class="fa-solid fa-download" aria-hidden="true"></i> Baixar store-config.json
+        </button>
+        <button type="button" id="admin-bar-exit-btn" class="admin-bar-btn danger">
+          <i class="fa-solid fa-right-from-bracket" aria-hidden="true"></i> Sair
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Faixa de Aviso / Promoção (configurável no Admin) -->
+  <div id="promo-top-banner" class="promo-top-banner" hidden>
+    <div class="container">
+      <span id="promo-top-banner-text"></span>
+    </div>
+  </div>
+
   <!-- Header / Barra Superior -->
   <header class="header">
     <div class="container nav-content">
@@ -315,50 +344,146 @@
     </aside>
   </main>
 
-  <!-- Modal: Configuração da Loja -->
+  <!-- Modal: Painel Admin Completo -->
   <div class="modal" id="modal-settings" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title"
     aria-hidden="true">
     <div class="modal-backdrop" id="backdrop-settings"></div>
-    <div class="modal-dialog">
+    <div class="modal-dialog modal-dialog-admin">
       <div class="modal-header">
-        <h3 id="settings-modal-title"><i class="fa-solid fa-gear" aria-hidden="true"></i> <span
-            data-i18n="configTitle">Configurações da Loja</span></h3>
+        <h3 id="settings-modal-title"><i class="fa-solid fa-sliders" aria-hidden="true"></i> <span
+            data-i18n="configTitle">Painel Admin da Loja</span></h3>
         <button type="button" class="btn-close-modal" id="close-settings-modal"
-          aria-label="Fechar configurações">&times;</button>
+          aria-label="Fechar painel admin">&times;</button>
       </div>
+
+      <div class="admin-tabs" role="tablist" aria-label="Abas do Painel Admin">
+        <button type="button" class="admin-tab active" role="tab" aria-selected="true" data-admin-tab="general">
+          <i class="fa-solid fa-coins" aria-hidden="true"></i> Geral &amp; Dólar
+        </button>
+        <button type="button" class="admin-tab" role="tab" aria-selected="false" data-admin-tab="prices">
+          <i class="fa-solid fa-tags" aria-hidden="true"></i> Preços &amp; Frete
+        </button>
+        <button type="button" class="admin-tab" role="tab" aria-selected="false" data-admin-tab="publish">
+          <i class="fa-solid fa-cloud-arrow-up" aria-hidden="true"></i> Publicar
+        </button>
+      </div>
+
       <form id="form-settings" class="modal-body">
-        <div class="input-group">
-          <label for="store-phone" data-i18n="whatsAppNumber">Número de WhatsApp da sua Loja *</label>
-          <input type="text" id="store-phone" placeholder="Ex: 8615875982936" value="8615875982936" required>
-          <small class="helper-text">Informe apenas números com DDI (ex: <code>5511999999999</code> ou <code>8615875982936</code>).</small>
-        </div>
-
-        <div class="input-group">
-          <label for="store-name-input" data-i18n="storeName">Nome da Loja</label>
-          <input type="text" id="store-name-input" value="Loja Tetê">
-        </div>
-
-        <div class="input-row">
-          <div class="input-group">
-            <label for="store-exchange-rate-input" data-i18n="dollarRateInput">Cotação do Dólar no seu App (R$ por 1
-              USD) *</label>
-            <input type="number" step="0.001" min="1" id="store-exchange-rate-input" value="5.80" required>
-            <small class="helper-text" data-i18n="dollarRateHelper">Insira a cotação exata mostrada no app de
-              transferência (ex: Wise, Nomad, Remessa Online, etc.).</small>
+        <!-- Aba 1: Geral & Dólar -->
+        <div class="admin-tab-panel active" id="admin-panel-general">
+          <div class="input-row">
+            <div class="input-group">
+              <label for="store-name-input" data-i18n="storeName">Nome da Loja</label>
+              <input type="text" id="store-name-input" value="Loja Tetê" required>
+            </div>
+            <div class="input-group">
+              <label for="store-phone" data-i18n="whatsAppNumber">WhatsApp da Loja *</label>
+              <input type="text" id="store-phone" placeholder="Ex: 5518997144718" value="5518997144718" required>
+              <small class="helper-text">DDI + DDD + número (ex: <code>5518997144718</code>).</small>
+            </div>
           </div>
+
+          <div class="admin-card-box">
+            <div class="admin-card-box-head">
+              <strong><i class="fa-solid fa-dollar-sign" aria-hidden="true"></i> Câmbio (USD → BRL)</strong>
+              <button type="button" id="btn-fetch-rate-now" class="btn-mini-action">
+                <i class="fa-solid fa-rotate" aria-hidden="true"></i> Buscar Dólar Agora
+              </button>
+            </div>
+
+            <div class="input-group" style="margin-bottom: 10px;">
+              <label class="checkbox-inline-label">
+                <input type="checkbox" id="store-auto-rate-checkbox" checked>
+                <span data-i18n="autoRateLabel">Usar cotação automática do dólar (/api/rate)</span>
+              </label>
+              <small class="helper-text" id="admin-rate-live-info" data-i18n="autoRateHelper">Atualiza o dólar automaticamente a cada 6 horas com a margem abaixo.</small>
+            </div>
+
+            <div class="input-row">
+              <div class="input-group">
+                <label for="store-rate-spread-input">Margem / Spread (R$)</label>
+                <input type="number" step="0.01" min="0" max="5" id="store-rate-spread-input" value="0.25" required>
+                <small class="helper-text">Valor somado ao dólar comercial (ex: 0.25).</small>
+              </div>
+              <div class="input-group">
+                <label for="store-exchange-rate-input" data-i18n="dollarRateInput">Cotação Manual / Fallback (R$)</label>
+                <input type="number" step="0.01" min="1" id="store-exchange-rate-input" value="5.80" required>
+                <small class="helper-text">Usada se desativar o dólar automático.</small>
+              </div>
+            </div>
+          </div>
+
           <div class="input-group">
-            <label for="store-default-price-input" data-i18n="defaultPriceUSD">Preço Padrão Fan (US$)</label>
-            <input type="number" step="0.01" min="1" id="store-default-price-input" value="8.00" required>
-            <small class="helper-text" data-i18n="defaultPriceHelper">Preço base da versão Fan (padrão: 8.00).</small>
+            <label for="store-promo-banner-input">Faixa de Aviso / Promoção no Topo (opcional)</label>
+            <input type="text" id="store-promo-banner-input" maxlength="140"
+              placeholder="Ex: 🔥 Frete GRÁTIS em pedidos com 5+ camisas! Envio com rastreio.">
+            <small class="helper-text">Deixe em branco para ocultar a faixa superior.</small>
           </div>
         </div>
 
-        <div class="input-group">
-          <label class="checkbox-inline-label">
-            <input type="checkbox" id="store-auto-rate-checkbox" checked>
-            <span data-i18n="autoRateLabel">Usar cotação automática do dólar (/api/rate)</span>
-          </label>
-          <small class="helper-text" data-i18n="autoRateHelper">Atualiza o dólar automaticamente a cada 6 horas com margem configurada.</small>
+        <!-- Aba 2: Preços & Frete -->
+        <div class="admin-tab-panel" id="admin-panel-prices">
+          <div class="admin-section-title">Preços Base por Tipo (USD)</div>
+          <div class="admin-price-grid">
+            <div class="input-group"><label for="price-fan">Fan (Torcedor)</label><input type="number" step="0.50" min="1" id="price-fan" value="8.00"></div>
+            <div class="input-group"><label for="price-player">Player (Jogador)</label><input type="number" step="0.50" min="1" id="price-player" value="10.00"></div>
+            <div class="input-group"><label for="price-retro">Retrô</label><input type="number" step="0.50" min="1" id="price-retro" value="12.00"></div>
+            <div class="input-group"><label for="price-kids">Conjunto Kids</label><input type="number" step="0.50" min="1" id="price-kids" value="10.00"></div>
+            <div class="input-group"><label for="price-kids_retro">Kids Retrô</label><input type="number" step="0.50" min="1" id="price-kids_retro" value="14.00"></div>
+            <div class="input-group"><label for="price-fan_long_sleeve">Fan Manga Longa</label><input type="number" step="0.50" min="1" id="price-fan_long_sleeve" value="11.00"></div>
+            <div class="input-group"><label for="price-long_sleeve">Manga Longa</label><input type="number" step="0.50" min="1" id="price-long_sleeve" value="13.00"></div>
+            <div class="input-group"><label for="price-retro_long_sleeve">Retrô Manga Longa</label><input type="number" step="0.50" min="1" id="price-retro_long_sleeve" value="17.00"></div>
+            <div class="input-group"><label for="price-shorts">Shorts</label><input type="number" step="0.50" min="1" id="price-shorts" value="8.00"></div>
+            <div class="input-group"><label for="price-training_kit">Kit Treino</label><input type="number" step="0.50" min="1" id="price-training_kit" value="22.00"></div>
+            <div class="input-group"><label for="price-tracksuit_zip">Agasalho Zíper</label><input type="number" step="0.50" min="1" id="price-tracksuit_zip" value="39.00"></div>
+            <div class="input-group"><label for="price-tracksuit_full_zip">Agasalho Full Zip</label><input type="number" step="0.50" min="1" id="price-tracksuit_full_zip" value="40.00"></div>
+            <div class="input-group"><label for="price-nba">NBA</label><input type="number" step="0.50" min="1" id="price-nba" value="18.00"></div>
+          </div>
+
+          <div class="admin-section-title" style="margin-top: 14px;">Adicionais &amp; Tamanhos Especiais (USD)</div>
+          <div class="admin-price-grid">
+            <div class="input-group"><label for="addon-price-personalization">Nome + Nº</label><input type="number" step="0.50" min="0" id="addon-price-personalization" value="3.00"></div>
+            <div class="input-group"><label for="addon-price-patch">Patch Manga</label><input type="number" step="0.50" min="0" id="addon-price-patch" value="1.00"></div>
+            <div class="input-group"><label for="addon-price-full_sponsor">Patrocinador</label><input type="number" step="0.50" min="0" id="addon-price-full_sponsor" value="5.00"></div>
+            <div class="input-group"><label for="surcharge-3xl">Adicional 3XL</label><input type="number" step="0.50" min="0" id="surcharge-3xl" value="2.00"></div>
+            <div class="input-group"><label for="surcharge-4xl">Adicional 4XL</label><input type="number" step="0.50" min="0" id="surcharge-4xl" value="2.00"></div>
+          </div>
+
+          <div class="admin-section-title" style="margin-top: 14px;">Frete Regressivo (USD)</div>
+          <div class="admin-price-grid">
+            <div class="input-group"><label for="ship-1">1 peça ($)</label><input type="number" step="0.50" min="0" id="ship-1" value="5.00"></div>
+            <div class="input-group"><label for="ship-2">2 peças ($)</label><input type="number" step="0.50" min="0" id="ship-2" value="4.00"></div>
+            <div class="input-group"><label for="ship-3">3 peças ($)</label><input type="number" step="0.50" min="0" id="ship-3" value="3.00"></div>
+            <div class="input-group"><label for="ship-4">4 peças ($)</label><input type="number" step="0.50" min="0" id="ship-4" value="2.00"></div>
+            <div class="input-group"><label for="ship-free-min">Grátis a partir de</label><input type="number" step="1" min="1" id="ship-free-min" value="5"></div>
+          </div>
+        </div>
+
+        <!-- Aba 3: Publicar & Ferramentas -->
+        <div class="admin-tab-panel" id="admin-panel-publish">
+          <div class="admin-publish-note">
+            <i class="fa-solid fa-circle-info" aria-hidden="true"></i>
+            <div>
+              <strong>Como publicar para todos os clientes:</strong>
+              <p>Ao clicar em <em>Salvar Alterações</em>, você testa os novos preços e dólar imediatamente neste navegador. Para que <strong>todos os clientes</strong> vejam as mudanças na Vercel, clique em <strong>Baixar store-config.json</strong>, substitua o arquivo na pasta do projeto e envie para o GitHub (<code>git push</code>).</p>
+              <p style="margin-top:6px;"><strong>Atalho só para dólar na Vercel:</strong> você também pode definir <code>FIXED_RATE</code> (ex: <code>6.10</code>) ou <code>RATE_SPREAD</code> (ex: <code>0.30</code>) nas <em>Environment Variables</em> da Vercel.</p>
+            </div>
+          </div>
+
+          <div class="admin-tools-stack">
+            <button type="button" id="btn-export-store-config" class="btn-admin-tool primary">
+              <i class="fa-solid fa-download" aria-hidden="true"></i> Baixar store-config.json atualizado
+            </button>
+            <button type="button" id="btn-copy-admin-link" class="btn-admin-tool">
+              <i class="fa-solid fa-link" aria-hidden="true"></i> Copiar link do Modo Admin (?admin=1)
+            </button>
+            <button type="button" id="btn-reset-store-config" class="btn-admin-tool">
+              <i class="fa-solid fa-rotate-left" aria-hidden="true"></i> Restaurar padrão do servidor
+            </button>
+            <button type="button" id="btn-exit-admin-mode" class="btn-admin-tool danger">
+              <i class="fa-solid fa-right-from-bracket" aria-hidden="true"></i> Sair do Modo Admin
+            </button>
+          </div>
         </div>
 
         <div class="modal-actions">
@@ -557,7 +682,7 @@
     <div class="container">
       <div class="footer-content">
         <div class="footer-brand">
-          <div class="logo-icon small" aria-hidden="true"><i class="fa-solid fa-shirt"></i></div>
+          <div class="logo-icon small" id="footer-admin-trigger" aria-hidden="true" title="Loja Tetê"><i class="fa-solid fa-shirt"></i></div>
           <strong>Loja Tetê</strong>
         </div>
         <p>© <span id="current-year"></span> - <span data-i18n="footerText">Catálogo integrado e sincronizado.

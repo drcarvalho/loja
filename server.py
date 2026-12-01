@@ -250,18 +250,49 @@ class StoreRequestHandler(http.server.SimpleHTTPRequestHandler):
             return
 
         if parsed.path == "/api/rate":
-            now = time.monotonic()
-            with _rate_cache_lock:
-                if _rate_cache["payload"] is not None and (now - float(_rate_cache["ts"])) < RATE_CACHE_TTL_SECONDS:
-                    self.send_json(200, _rate_cache["payload"], send_body=not is_head)
-                    return
+            fixed_env = os.environ.get("FIXED_RATE", "").strip()
+            if fixed_env:
+                try:
+                    fixed_val = float(fixed_env)
+                    if fixed_val > 1:
+                        self.send_json(
+                            200,
+                            {
+                                "rate": round(fixed_val, 2),
+                                "baseRate": round(fixed_val, 4),
+                                "spread": 0.0,
+                                "source": "fixed-env",
+                                "updatedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                            },
+                            send_body=not is_head,
+                        )
+                        return
+                except ValueError:
+                    pass
 
+            params = urllib.parse.parse_qs(parsed.query)
+            spread_param = params.get("spread", [None])[0]
             try:
-                spread = float(os.environ.get("RATE_SPREAD", str(RATE_DEFAULT_SPREAD)))
-                if spread < 0:
+                if spread_param is not None and spread_param != "":
+                    spread = float(spread_param)
+                else:
+                    spread = float(os.environ.get("RATE_SPREAD", str(RATE_DEFAULT_SPREAD)))
+                if spread < 0 or spread > 5:
                     spread = RATE_DEFAULT_SPREAD
             except ValueError:
                 spread = RATE_DEFAULT_SPREAD
+
+            now = time.monotonic()
+            with _rate_cache_lock:
+                cached_payload = _rate_cache["payload"]
+                if (
+                    cached_payload is not None
+                    and (now - float(_rate_cache["ts"])) < RATE_CACHE_TTL_SECONDS
+                    and isinstance(cached_payload, dict)
+                    and cached_payload.get("spread") == round(spread, 2)
+                ):
+                    self.send_json(200, cached_payload, send_body=not is_head)
+                    return
 
             base_rate = None
             source = "fallback"

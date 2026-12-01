@@ -1,0 +1,39 @@
+{
+  "name": "Loja Tetê",
+  "phone": "5518997144718",
+  "exchangeRate": 5.8,
+  "autoRate": true,
+  "rateSpread": 0.25,
+  "promoBanner": "",
+  "prices": {
+    "fan": 8.0,
+    "player": 10.0,
+    "fan_long_sleeve": 11.0,
+    "long_sleeve": 13.0,
+    "retro_long_sleeve": 17.0,
+    "retro": 12.0,
+    "shorts": 8.0,
+    "training_kit": 22.0,
+    "tracksuit_full_zip": 40.0,
+    "tracksuit_zip": 39.0,
+    "kids": 10.0,
+    "kids_retro": 14.0,
+    "nba": 18.0
+  },
+  "addons": {
+    "personalization": 3.0,
+    "patch": 1.0,
+    "full_sponsor": 5.0
+  },
+  "sizeSurcharges": {
+    "3XL": 2.0,
+    "4XL": 2.0
+  },
+  "shipping": {
+    "1": 5.0,
+    "2": 4.0,
+    "3": 3.0,
+    "4": 2.0,
+    "freeMinPieces": 5
+  }
+}

@@ -58,6 +58,15 @@
           "value": "public, max-age=604800, s-maxage=604800"
         }
       ]
+    },
+    {
+      "source": "/store-config.json",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=60, s-maxage=300, stale-while-revalidate=600"
+        }
+      ]
     }
   ]
 }

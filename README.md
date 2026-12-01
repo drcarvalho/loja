@@ -1,33 +1,22 @@
-# 🛍️ Loja Tetê – Catálogo Premium & Pedidos via WhatsApp (v2 Profissional)
+# 🛍️ Loja Tetê – Catálogo Premium & Painel Admin (v3)
 
-Catálogo completo de camisas esportivas (1.888+ itens) com sincronização automática com o Yupoo, conversão automática de dólar (`/api/rate`), Guia de Tamanhos, Favoritos, Filtros por Liga/Seleção, Links diretos por produto (`?produto=ID`), número de pedido (`#LT-XXXX`), botão Copiar Pedido, FAQ, suporte multilíngue (**PT / EN / 中文**) e envio direto formatado para o **WhatsApp**.
-
----
-
-## 🔐 Modo Administrador (`?admin=1`)
-
-Para evitar que clientes alterem o número de WhatsApp, cotação ou preço base, o botão **Configurações** fica oculto por padrão.
-- Para abrir o painel de configurações, acesse: `https://sua-loja.vercel.app/?admin=1`
-- Para sair do modo admin: `https://sua-loja.vercel.app/?admin=0`
+Catálogo completo de camisas esportivas (1.888+ itens) com WhatsApp oficial do Tetê (`(18) 99714-4718` / `5518997144718`), **Painel Admin completo** (`/?admin=1`), configuração global via `store-config.json`, cotação automática do dólar (`/api/rate`), Guia de Tamanhos, Favoritos, Ligas, Deep Links (`?produto=ID`), Copiar Pedido, FAQ e sincronização semanal automática com o Yupoo.
 
 ---
 
-## 💱 Cotação Automática do Dólar (`/api/rate`)
+## 🔐 Como usar o Painel Admin
 
-A função serverless `api/rate.js` busca automaticamente a cotação USD→BRL (AwesomeAPI com fallback para Frankfurter), aplica o spread padrão de `R$ 0,25` e mantém cache CDN de 6 horas.
-- Para ajustar a margem na Vercel, defina a variável de ambiente `RATE_SPREAD` (ex: `0.30`).
-
----
-
-## 🤖 Atualização Automática do Catálogo (GitHub Actions)
-
-O workflow `.github/workflows/sync-yupoo.yml` executa `scripts/sync_yupoo.py` toda segunda-feira às 06:00 UTC (ou manualmente na aba **Actions** do GitHub) para sincronizar novos álbuns do Yupoo no `products.json`.
-
----
-
-## 📊 Métricas (Vercel Web Analytics)
-
-O script `/_vercel/insights/script.js` e eventos de conversão (`add_to_cart`, `checkout_whatsapp`, `checkout_copy`, `share_product`, `search`) já estão integrados. Basta ativar **Web Analytics** no painel da Vercel (gratuito).
+- **Acessar:** abra `https://sua-loja.vercel.app/?admin=1` (ou clique **5 vezes rápidas** no ícone de camisa no rodapé).
+- **O que dá para editar no Painel Admin:**
+  1. **Geral & Dólar:** WhatsApp da loja, nome da loja, cotação automática (`/api/rate`), margem/spread sobre o dólar comercial, cotação manual, botão **Buscar Dólar Agora** e **Faixa de Aviso/Promoção no Topo**.
+  2. **Preços & Frete (USD):** preço base de todos os 13 tipos (`Fan`, `Player`, `Retrô`, `Kids`, `Manga Longa`, `Treino`, `NBA`, etc.), adicionais (`Nome+Nº`, `Patch`, `Patrocinador`), tamanhos especiais (`3XL`, `4XL`) e faixas de frete regressivo + mínimo para Frete Grátis.
+  3. **Publicar para todos os clientes:**
+     - **Salvar Alterações** aplica a prévia imediatamente no seu navegador.
+     - Para publicar para **todos os clientes**, clique em **Baixar `store-config.json`**, substitua o arquivo na pasta da loja e faça `git push`.
+- **Atalho só para dólar na Vercel (sem mexer em código):**
+  - Em **Vercel → Settings → Environment Variables**, você pode definir:
+    - `FIXED_RATE` (ex: `6.10`) para travar um valor fixo do dólar, **ou**
+    - `RATE_SPREAD` (ex: `0.30`) para ajustar a margem sobre o dólar comercial automático.
 
 ---
 

@@ -37,8 +37,42 @@ export default async function handler(req, res) {
     return res.status(405).json({ error: 'Method Not Allowed' });
   }
 
+  // Permite fixar a cotação diretamente pela variável de ambiente FIXED_RATE na Vercel
+  const fixedEnv = parseFloat(process.env.FIXED_RATE ?? '');
+  if (Number.isFinite(fixedEnv) && fixedEnv > 1) {
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=300, s-maxage=1800');
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    return res.status(200).json({
+      rate: Number(fixedEnv.toFixed(2)),
+      baseRate: Number(fixedEnv.toFixed(4)),
+      spread: 0,
+      source: 'fixed-env',
+      updatedAt: new Date().toISOString()
+    });
+  }
+
+  let querySpread = req.query?.spread;
+  if (Array.isArray(querySpread)) querySpread = querySpread[0];
+  if (!querySpread && req.url) {
+    try {
+      querySpread = new URL(req.url, 'http://localhost').searchParams.get('spread');
+    } catch {
+      querySpread = null;
+    }
+  }
+
+  const parsedQuerySpread = querySpread !== null && querySpread !== undefined && querySpread !== ''
+    ? parseFloat(querySpread)
+    : NaN;
   const envSpread = parseFloat(process.env.RATE_SPREAD ?? String(DEFAULT_SPREAD));
-  const spread = Number.isFinite(envSpread) && envSpread >= 0 ? envSpread : DEFAULT_SPREAD;
+
+  let spread = DEFAULT_SPREAD;
+  if (Number.isFinite(parsedQuerySpread) && parsedQuerySpread >= 0 && parsedQuerySpread <= 5) {
+    spread = parsedQuerySpread;
+  } else if (Number.isFinite(envSpread) && envSpread >= 0 && envSpread <= 5) {
+    spread = envSpread;
+  }
 
   let result = null;
   try {

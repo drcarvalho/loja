@@ -1,5 +1,5 @@
 // ============================================================================
-// Loja Tetê — Aplicação Principal Profissional v2
+// Loja Tetê — Aplicação Principal Profissional v3 (Admin Completo + WhatsApp Tetê)
 // ============================================================================
 
 let currentLang = localStorage.getItem('store_lang') || 'pt';
@@ -14,7 +14,7 @@ let activeSort = 'default';
 let deepLinkProductId = null;
 const ITEMS_PER_PAGE = 24;
 
-// === Modo Admin (?admin=1 desbloqueia Configurações; ?admin=0 oculta) ===
+// === Modo Admin (?admin=1 desbloqueia Painel Admin; ?admin=0 oculta) ===
 function resolveAdminMode() {
   const params = new URLSearchParams(window.location.search);
   const flag = params.get('admin');
@@ -29,35 +29,104 @@ function resolveAdminMode() {
   return sessionStorage.getItem('loja_admin_mode') === '1';
 }
 
-const isAdminMode = resolveAdminMode();
+let isAdminMode = resolveAdminMode();
 
-// === Tabelas de Preços Base em Dólar (US$) ===
-const PRODUCT_TYPE_PRICES = {
-  fan: 8.00,
-  player: 10.00,
-  fan_long_sleeve: 11.00,
-  long_sleeve: 13.00,
-  retro_long_sleeve: 17.00,
-  retro: 12.00,
-  shorts: 8.00,
-  training_kit: 22.00,
-  tracksuit_full_zip: 40.00,
-  tracksuit_zip: 39.00,
-  kids: 10.00,
-  kids_retro: 14.00,
-  nba: 18.00
+// === Configuração Padrão (sincronizada com store-config.json) ===
+const DEFAULT_WHATSAPP = '5518997144718';
+const LEGACY_WHATSAPPS = new Set(['8615875982936', '5511999999999']);
+
+const DEFAULT_STORE_CONFIG = {
+  name: 'Loja Tetê',
+  phone: DEFAULT_WHATSAPP,
+  exchangeRate: 5.80,
+  autoRate: true,
+  rateSpread: 0.25,
+  promoBanner: '',
+  prices: {
+    fan: 8.00,
+    player: 10.00,
+    fan_long_sleeve: 11.00,
+    long_sleeve: 13.00,
+    retro_long_sleeve: 17.00,
+    retro: 12.00,
+    shorts: 8.00,
+    training_kit: 22.00,
+    tracksuit_full_zip: 40.00,
+    tracksuit_zip: 39.00,
+    kids: 10.00,
+    kids_retro: 14.00,
+    nba: 18.00
+  },
+  addons: {
+    personalization: 3.00,
+    patch: 1.00,
+    full_sponsor: 5.00
+  },
+  sizeSurcharges: {
+    '3XL': 2.00,
+    '4XL': 2.00
+  },
+  shipping: {
+    '1': 5.00,
+    '2': 4.00,
+    '3': 3.00,
+    '4': 2.00,
+    freeMinPieces: 5
+  }
 };
 
-const SIZE_SURCHARGES = {
-  '3XL': 2.00,
-  '4XL': 2.00
-};
+function deepCloneConfig(cfg) {
+  return JSON.parse(JSON.stringify(cfg));
+}
 
-const ADDON_PRICES = {
-  personalization: 3.00,
-  patch: 1.00,
-  full_sponsor: 5.00
-};
+function mergeConfig(base, patch) {
+  const out = deepCloneConfig(base);
+  if (!patch || typeof patch !== 'object') return out;
+  if (typeof patch.name === 'string' && patch.name.trim()) out.name = patch.name.trim();
+  if (typeof patch.phone === 'string' && patch.phone.trim()) {
+    const clean = patch.phone.replace(/\D/g, '');
+    if (clean.length >= 10 && !LEGACY_WHATSAPPS.has(clean)) out.phone = clean;
+  }
+  if (Number.isFinite(Number(patch.exchangeRate)) && Number(patch.exchangeRate) > 1) {
+    out.exchangeRate = Number(patch.exchangeRate);
+  }
+  if (typeof patch.autoRate === 'boolean') out.autoRate = patch.autoRate;
+  if (Number.isFinite(Number(patch.rateSpread)) && Number(patch.rateSpread) >= 0) {
+    out.rateSpread = Number(patch.rateSpread);
+  }
+  if (typeof patch.promoBanner === 'string') out.promoBanner = patch.promoBanner.trim();
+
+  if (patch.prices && typeof patch.prices === 'object') {
+    Object.keys(out.prices).forEach(k => {
+      const v = Number(patch.prices[k]);
+      if (Number.isFinite(v) && v > 0) out.prices[k] = v;
+    });
+  }
+  if (patch.addons && typeof patch.addons === 'object') {
+    Object.keys(out.addons).forEach(k => {
+      const v = Number(patch.addons[k]);
+      if (Number.isFinite(v) && v >= 0) out.addons[k] = v;
+    });
+  }
+  if (patch.sizeSurcharges && typeof patch.sizeSurcharges === 'object') {
+    Object.keys(out.sizeSurcharges).forEach(k => {
+      const v = Number(patch.sizeSurcharges[k]);
+      if (Number.isFinite(v) && v >= 0) out.sizeSurcharges[k] = v;
+    });
+  }
+  if (patch.shipping && typeof patch.shipping === 'object') {
+    ['1', '2', '3', '4'].forEach(k => {
+      const v = Number(patch.shipping[k]);
+      if (Number.isFinite(v) && v >= 0) out.shipping[k] = v;
+    });
+    const fMin = parseInt(patch.shipping.freeMinPieces, 10);
+    if (Number.isFinite(fMin) && fMin >= 1) out.shipping.freeMinPieces = fMin;
+  }
+  return out;
+}
+
+let serverStoreConfig = deepCloneConfig(DEFAULT_STORE_CONFIG);
+let storeConfig = deepCloneConfig(DEFAULT_STORE_CONFIG);
 
 const BASE_SIZES = [
   'P (S)', 'M (M)', 'G (L)', 'GG (XL)', '2XL (XG)',
@@ -104,20 +173,6 @@ const LEAGUE_KEYWORDS = {
   ]
 };
 
-const DEFAULT_WHATSAPP = '8615875982936';
-const savedWhatsapp = localStorage.getItem('store_whatsapp');
-const initialWhatsapp = (!savedWhatsapp || savedWhatsapp === '5511999999999')
-  ? DEFAULT_WHATSAPP
-  : savedWhatsapp;
-
-let storeConfig = {
-  phone: initialWhatsapp,
-  name: localStorage.getItem('store_name') || 'Loja Tetê',
-  exchangeRate: parseFloat(localStorage.getItem('store_exchange_rate')) || 5.80,
-  defaultPriceUSD: parseFloat(localStorage.getItem('store_default_price_usd')) || 8.00,
-  autoRate: localStorage.getItem('store_auto_rate') !== '0'
-};
-
 // === Elementos DOM ===
 const productsGrid = document.getElementById('products-grid');
 const searchInput = document.getElementById('search-input');
@@ -148,6 +203,16 @@ const clearCartBtn = document.getElementById('clear-cart-btn');
 const toastEl = document.getElementById('toast');
 const paginationContainer = document.getElementById('pagination-container');
 
+// Promo & Admin Toolbar
+const promoTopBanner = document.getElementById('promo-top-banner');
+const promoTopBannerText = document.getElementById('promo-top-banner-text');
+const adminToolbar = document.getElementById('admin-toolbar');
+const adminPreviewBadge = document.getElementById('admin-preview-badge');
+const adminBarOpenBtn = document.getElementById('admin-bar-open-btn');
+const adminBarExportBtn = document.getElementById('admin-bar-export-btn');
+const adminBarExitBtn = document.getElementById('admin-bar-exit-btn');
+const footerAdminTrigger = document.getElementById('footer-admin-trigger');
+
 // Cliente
 const customerNameInput = document.getElementById('customer-name');
 const customerAddressInput = document.getElementById('customer-address');
@@ -163,7 +228,7 @@ const mobileTotalVal = document.getElementById('mobile-total-val');
 const mobileCartScrollBtn = document.getElementById('mobile-cart-scroll-btn');
 const btnBackToTop = document.getElementById('btn-back-to-top');
 
-// Modal Settings
+// Modal Admin Settings
 const modalSettings = document.getElementById('modal-settings');
 const openSettingsBtn = document.getElementById('open-settings-btn');
 const closeSettingsModal = document.getElementById('close-settings-modal');
@@ -172,8 +237,15 @@ const formSettings = document.getElementById('form-settings');
 const storePhoneInput = document.getElementById('store-phone');
 const storeNameInput = document.getElementById('store-name-input');
 const storeExchangeRateInput = document.getElementById('store-exchange-rate-input');
-const storeDefaultPriceInput = document.getElementById('store-default-price-input');
+const storeRateSpreadInput = document.getElementById('store-rate-spread-input');
 const storeAutoRateCheckbox = document.getElementById('store-auto-rate-checkbox');
+const storePromoBannerInput = document.getElementById('store-promo-banner-input');
+const btnFetchRateNow = document.getElementById('btn-fetch-rate-now');
+const adminRateLiveInfo = document.getElementById('admin-rate-live-info');
+const btnExportStoreConfig = document.getElementById('btn-export-store-config');
+const btnCopyAdminLink = document.getElementById('btn-copy-admin-link');
+const btnResetStoreConfig = document.getElementById('btn-reset-store-config');
+const btnExitAdminMode = document.getElementById('btn-exit-admin-mode');
 
 // Modal Size Guide
 const modalSizeGuide = document.getElementById('modal-size-guide');
@@ -191,7 +263,7 @@ const backdropLightbox = document.getElementById('backdrop-lightbox');
 let lastModalTrigger = null;
 let toastTimer = null;
 
-// === Analytics (Vercel Web Analytics - seguro quando ausente) ===
+// === Analytics (Vercel Web Analytics) ===
 function trackEvent(eventName, payload = {}) {
   try {
     if (typeof window.va === 'function') {
@@ -210,30 +282,47 @@ function normalizeText(str) {
     .toLowerCase();
 }
 
+function getFreeShippingMinPieces() {
+  return Math.max(1, parseInt(storeConfig.shipping?.freeMinPieces ?? 5, 10) || 5);
+}
+
 function calculateShipping(totalPieces) {
   if (totalPieces <= 0) return 0;
-  if (totalPieces === 1) return 5.00;
-  if (totalPieces === 2) return 4.00;
-  if (totalPieces === 3) return 3.00;
-  if (totalPieces === 4) return 2.00;
-  return 0;
+  const freeMin = getFreeShippingMinPieces();
+  if (totalPieces >= freeMin) return 0;
+  const key = String(Math.min(4, totalPieces));
+  const val = Number(storeConfig.shipping?.[key]);
+  return Number.isFinite(val) ? val : 0;
 }
 
 function getBaseTypePriceUSD(typeKey) {
-  if (typeKey === 'fan') {
-    return storeConfig.defaultPriceUSD || PRODUCT_TYPE_PRICES.fan;
-  }
-  return PRODUCT_TYPE_PRICES[typeKey] || storeConfig.defaultPriceUSD || 8.00;
+  const val = Number(storeConfig.prices?.[typeKey]);
+  if (Number.isFinite(val) && val > 0) return val;
+  return Number(storeConfig.prices?.fan) || 8.00;
+}
+
+function getSizeSurchargeUSD(sizeVal) {
+  const val = Number(storeConfig.sizeSurcharges?.[sizeVal]);
+  return Number.isFinite(val) && val > 0 ? val : 0;
+}
+
+function getAddonPriceUSD(key) {
+  const val = Number(storeConfig.addons?.[key]);
+  return Number.isFinite(val) && val >= 0 ? val : 0;
 }
 
 function getCartItemUnitPriceUSD(item) {
   const base = getBaseTypePriceUSD(item.typeKey || 'fan');
-  const sizeSurcharge = SIZE_SURCHARGES[item.size] || 0;
+  const sizeSurcharge = getSizeSurchargeUSD(item.size);
   let addons = 0;
-  if (item.hasPerso) addons += ADDON_PRICES.personalization;
-  if (item.hasPatch) addons += ADDON_PRICES.patch;
-  if (item.hasSponsor) addons += ADDON_PRICES.full_sponsor;
+  if (item.hasPerso) addons += getAddonPriceUSD('personalization');
+  if (item.hasPatch) addons += getAddonPriceUSD('patch');
+  if (item.hasSponsor) addons += getAddonPriceUSD('full_sponsor');
   return base + sizeSurcharge + addons;
+}
+
+function formatUsdShort(num) {
+  return Number.isInteger(num) ? String(num) : num.toFixed(2);
 }
 
 function generateOrderCode() {
@@ -250,12 +339,19 @@ function t(key, ...args) {
 
 function getTypeLabel(typeKey) {
   const dict = i18n[currentLang] || i18n.pt;
-  return (dict.types && dict.types[typeKey]) ? dict.types[typeKey] : typeKey;
+  const raw = (dict.types && dict.types[typeKey]) ? dict.types[typeKey] : typeKey;
+  const price = getBaseTypePriceUSD(typeKey);
+  return raw.replace(/\(\$\d+(?:\.\d+)?\)/, `($${formatUsdShort(price)})`);
 }
 
 function getSizeLabel(sizeKey) {
   const dict = i18n[currentLang] || i18n.pt;
-  return (dict.sizes && dict.sizes[sizeKey]) ? dict.sizes[sizeKey] : sizeKey;
+  const raw = (dict.sizes && dict.sizes[sizeKey]) ? dict.sizes[sizeKey] : sizeKey;
+  const surcharge = getSizeSurchargeUSD(sizeKey);
+  if (surcharge > 0) {
+    return raw.replace(/\(\+\$\d+(?:\.\d+)?\)/, `(+$${formatUsdShort(surcharge)})`);
+  }
+  return raw;
 }
 
 function safeExternalUrl(url) {
@@ -307,58 +403,292 @@ async function copyTextToClipboard(text) {
 }
 
 // === Inicialização ===
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
   const yearEl = document.getElementById('current-year');
   if (yearEl) yearEl.textContent = new Date().getFullYear();
 
-  // Deep link (?produto=<id>)
   const urlParams = new URLSearchParams(window.location.search);
   const sharedProd = urlParams.get('produto');
   if (sharedProd) {
     deepLinkProductId = sharedProd.trim();
   }
 
+  // 1) Carrega store-config.json (global para todos os clientes) + eventual prévia local do Admin
+  await loadGlobalStoreConfig();
+
   applyAdminVisibility();
   loadFavoritesFromStorage();
   loadCustomerFromStorage();
   applyLanguage(currentLang);
-  loadStoreConfig();
+  populateAdminForm();
+  applyPromoBanner();
+  updateDynamicPriceLabels();
   loadCartFromStorage();
+  setupEventListeners();
+
+  // 2) Busca cotação ao vivo (se autoRate ativo) e carrega catálogo
   fetchLiveExchangeRate();
   fetchProducts();
-  setupEventListeners();
 });
 
-function applyAdminVisibility() {
-  if (openSettingsBtn) {
-    openSettingsBtn.hidden = !isAdminMode;
-  }
-  if (rateBadgePill) {
-    rateBadgePill.classList.toggle('readonly-rate', !isAdminMode);
-    if (isAdminMode) {
-      rateBadgePill.title = 'Clique para ajustar a cotação do dólar (Modo Admin)';
+async function loadGlobalStoreConfig() {
+  try {
+    const res = await fetch('/store-config.json', { cache: 'no-cache' });
+    if (res.ok) {
+      const remoteCfg = await res.json();
+      serverStoreConfig = mergeConfig(DEFAULT_STORE_CONFIG, remoteCfg);
     }
+  } catch {
+    serverStoreConfig = deepCloneConfig(DEFAULT_STORE_CONFIG);
+  }
+
+  storeConfig = deepCloneConfig(serverStoreConfig);
+
+  // Carrega override local salvo pelo Admin neste navegador (se existir)
+  try {
+    const localOverrideRaw = localStorage.getItem('loja_tete_admin_override');
+    if (localOverrideRaw) {
+      const parsed = JSON.parse(localOverrideRaw);
+      storeConfig = mergeConfig(serverStoreConfig, parsed);
+      if (adminPreviewBadge) adminPreviewBadge.hidden = false;
+    } else if (adminPreviewBadge) {
+      adminPreviewBadge.hidden = true;
+    }
+  } catch {
+    // ignore malformed storage
+  }
+
+  // Limpa chaves legadas antigas com número antigo
+  const oldPhone = localStorage.getItem('store_whatsapp');
+  if (oldPhone && LEGACY_WHATSAPPS.has(oldPhone)) {
+    localStorage.removeItem('store_whatsapp');
   }
 }
 
+function applyAdminVisibility() {
+  if (adminToolbar) adminToolbar.hidden = !isAdminMode;
+  if (openSettingsBtn) openSettingsBtn.hidden = !isAdminMode;
+  if (rateBadgePill) {
+    rateBadgePill.classList.toggle('readonly-rate', !isAdminMode);
+    rateBadgePill.title = isAdminMode
+      ? 'Clique para ajustar a cotação do dólar (Modo Admin)'
+      : 'Cotação do dólar aplicada';
+  }
+}
+
+function applyPromoBanner() {
+  if (!promoTopBanner || !promoTopBannerText) return;
+  const text = (storeConfig.promoBanner || '').trim();
+  if (text) {
+    promoTopBannerText.textContent = text;
+    promoTopBanner.hidden = false;
+  } else {
+    promoTopBanner.hidden = true;
+  }
+}
+
+function updateDynamicPriceLabels() {
+  const chipMap = {
+    fan: getBaseTypePriceUSD('fan'),
+    player: getBaseTypePriceUSD('player'),
+    retro: getBaseTypePriceUSD('retro'),
+    kids: getBaseTypePriceUSD('kids'),
+    long_sleeve: getBaseTypePriceUSD('long_sleeve'),
+    training: getBaseTypePriceUSD('training_kit')
+  };
+  Object.entries(chipMap).forEach(([filterKey, price]) => {
+    const chip = document.querySelector(`.chip[data-filter="${filterKey}"]`);
+    if (chip) {
+      chip.textContent = chip.textContent.replace(/\(\$\d+(?:\.\d+)?\)/, `($${formatUsdShort(price)})`);
+    }
+  });
+}
+
 // === Cotação Automática (/api/rate) ===
-async function fetchLiveExchangeRate() {
-  if (!storeConfig.autoRate) return;
+async function fetchLiveExchangeRate(showFeedback = false) {
+  if (!storeConfig.autoRate && !showFeedback) return;
   try {
-    const res = await fetch('/api/rate');
+    const spread = Number(storeConfig.rateSpread ?? 0.25);
+    const res = await fetch(`/api/rate?spread=${encodeURIComponent(spread.toFixed(2))}`);
     if (!res.ok) return;
     const data = await res.json();
     const rate = parseFloat(data?.rate);
-    if (Number.isFinite(rate) && rate > 1 && rate !== storeConfig.exchangeRate) {
+    if (Number.isFinite(rate) && rate > 1) {
       storeConfig.exchangeRate = rate;
       if (storeExchangeRateInput) storeExchangeRateInput.value = rate.toFixed(2);
+      if (adminRateLiveInfo && data.baseRate) {
+        adminRateLiveInfo.textContent = `Dólar comercial (${data.source}): R$ ${Number(data.baseRate).toFixed(2).replace('.', ',')} + spread R$ ${Number(data.spread || 0).toFixed(2).replace('.', ',')} = R$ ${rate.toFixed(2).replace('.', ',')}`;
+      }
       updateHeaderRate();
       if (allProducts.length > 0) renderProducts();
       renderCart();
+      if (showFeedback) {
+        showToast(`Dólar atualizado: 1 USD = R$ ${rate.toFixed(2).replace('.', ',')}`);
+      }
     }
   } catch {
-    // mantém taxa padrão/salva silenciosamente
+    if (showFeedback) showToast('Não foi possível consultar o dólar agora.');
   }
+}
+
+// === Painel Admin: Preencher, Salvar, Exportar e Resetar ===
+function populateAdminForm() {
+  if (storeNameInput) storeNameInput.value = storeConfig.name;
+  if (storePhoneInput) storePhoneInput.value = storeConfig.phone;
+  if (storeExchangeRateInput) storeExchangeRateInput.value = storeConfig.exchangeRate.toFixed(2);
+  if (storeRateSpreadInput) storeRateSpreadInput.value = Number(storeConfig.rateSpread ?? 0.25).toFixed(2);
+  if (storeAutoRateCheckbox) storeAutoRateCheckbox.checked = Boolean(storeConfig.autoRate);
+  if (storePromoBannerInput) storePromoBannerInput.value = storeConfig.promoBanner || '';
+
+  Object.entries(storeConfig.prices).forEach(([k, val]) => {
+    const el = document.getElementById(`price-${k}`);
+    if (el) el.value = Number(val).toFixed(2);
+  });
+
+  Object.entries(storeConfig.addons).forEach(([k, val]) => {
+    const el = document.getElementById(`addon-price-${k}`);
+    if (el) el.value = Number(val).toFixed(2);
+  });
+
+  const s3 = document.getElementById('surcharge-3xl');
+  const s4 = document.getElementById('surcharge-4xl');
+  if (s3) s3.value = Number(storeConfig.sizeSurcharges['3XL'] ?? 2).toFixed(2);
+  if (s4) s4.value = Number(storeConfig.sizeSurcharges['4XL'] ?? 2).toFixed(2);
+
+  ['1', '2', '3', '4'].forEach(k => {
+    const el = document.getElementById(`ship-${k}`);
+    if (el) el.value = Number(storeConfig.shipping[k] ?? 0).toFixed(2);
+  });
+  const freeMinEl = document.getElementById('ship-free-min');
+  if (freeMinEl) freeMinEl.value = String(getFreeShippingMinPieces());
+
+  updateHeaderRate();
+}
+
+function readAdminFormToConfig() {
+  let cleanPhone = (storePhoneInput ? storePhoneInput.value : '').replace(/\D/g, '');
+  if (cleanPhone && !cleanPhone.startsWith('55') && cleanPhone.length <= 11) {
+    cleanPhone = '55' + cleanPhone;
+  }
+
+  const next = deepCloneConfig(storeConfig);
+  next.name = (storeNameInput?.value || '').trim() || 'Loja Tetê';
+  next.phone = cleanPhone.length >= 10 ? cleanPhone : DEFAULT_WHATSAPP;
+  next.exchangeRate = Math.max(1, parseFloat(storeExchangeRateInput?.value) || 5.80);
+  next.rateSpread = Math.max(0, Math.min(5, parseFloat(storeRateSpreadInput?.value) || 0));
+  next.autoRate = storeAutoRateCheckbox ? storeAutoRateCheckbox.checked : true;
+  next.promoBanner = (storePromoBannerInput?.value || '').trim();
+
+  Object.keys(next.prices).forEach(k => {
+    const el = document.getElementById(`price-${k}`);
+    const v = parseFloat(el?.value);
+    if (Number.isFinite(v) && v > 0) next.prices[k] = Number(v.toFixed(2));
+  });
+
+  Object.keys(next.addons).forEach(k => {
+    const el = document.getElementById(`addon-price-${k}`);
+    const v = parseFloat(el?.value);
+    if (Number.isFinite(v) && v >= 0) next.addons[k] = Number(v.toFixed(2));
+  });
+
+  const v3 = parseFloat(document.getElementById('surcharge-3xl')?.value);
+  const v4 = parseFloat(document.getElementById('surcharge-4xl')?.value);
+  if (Number.isFinite(v3) && v3 >= 0) next.sizeSurcharges['3XL'] = Number(v3.toFixed(2));
+  if (Number.isFinite(v4) && v4 >= 0) next.sizeSurcharges['4XL'] = Number(v4.toFixed(2));
+
+  ['1', '2', '3', '4'].forEach(k => {
+    const el = document.getElementById(`ship-${k}`);
+    const v = parseFloat(el?.value);
+    if (Number.isFinite(v) && v >= 0) next.shipping[k] = Number(v.toFixed(2));
+  });
+  const freeMin = parseInt(document.getElementById('ship-free-min')?.value, 10);
+  if (Number.isFinite(freeMin) && freeMin >= 1) next.shipping.freeMinPieces = freeMin;
+
+  return next;
+}
+
+function updateHeaderRate() {
+  if (headerRateDisplay) {
+    headerRateDisplay.textContent = storeConfig.exchangeRate.toFixed(2).replace('.', ',');
+  }
+  if (cartExchangeRate) {
+    cartExchangeRate.textContent = `1 USD = R$ ${storeConfig.exchangeRate.toFixed(2).replace('.', ',')}`;
+  }
+}
+
+function saveStoreConfig(e) {
+  e.preventDefault();
+  storeConfig = readAdminFormToConfig();
+
+  try {
+    localStorage.setItem('loja_tete_admin_override', JSON.stringify(storeConfig));
+    if (adminPreviewBadge) adminPreviewBadge.hidden = false;
+  } catch {
+    // ignore storage errors
+  }
+
+  cart = cart.map(item => {
+    const unitUSD = getCartItemUnitPriceUSD(item);
+    return {
+      ...item,
+      sizeSurcharge: getSizeSurchargeUSD(item.size),
+      price_usd: unitUSD,
+      price_brl: unitUSD * storeConfig.exchangeRate
+    };
+  });
+  saveCartToStorage();
+
+  updateHeaderRate();
+  applyPromoBanner();
+  updateDynamicPriceLabels();
+  closeModal(modalSettings);
+  showToast(`Configurações salvas! Dólar: R$ ${storeConfig.exchangeRate.toFixed(2).replace('.', ',')}`);
+  renderProducts();
+  renderCart();
+
+  if (storeConfig.autoRate) {
+    fetchLiveExchangeRate();
+  }
+}
+
+function exportStoreConfigJson() {
+  const cfg = modalSettings && modalSettings.classList.contains('active')
+    ? readAdminFormToConfig()
+    : storeConfig;
+
+  const blob = new Blob([JSON.stringify(cfg, null, 2) + '\n'], { type: 'application/json;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'store-config.json';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+  showToast('store-config.json baixado! Substitua no repositório e dê git push.');
+}
+
+function resetStoreConfigToServer() {
+  localStorage.removeItem('loja_tete_admin_override');
+  storeConfig = deepCloneConfig(serverStoreConfig);
+  if (adminPreviewBadge) adminPreviewBadge.hidden = true;
+  populateAdminForm();
+  applyPromoBanner();
+  updateDynamicPriceLabels();
+  renderProducts();
+  renderCart();
+  showToast('Configurações restauradas para o padrão do servidor.');
+}
+
+function exitAdminMode() {
+  sessionStorage.removeItem('loja_admin_mode');
+  isAdminMode = false;
+  applyAdminVisibility();
+  closeModal(modalSettings);
+  const url = new URL(window.location.href);
+  url.searchParams.delete('admin');
+  window.history.replaceState({}, '', url.toString());
+  showToast('Modo Admin encerrado.');
 }
 
 // === Favoritos ===
@@ -502,6 +832,8 @@ function applyLanguage(lang) {
     el.setAttribute('placeholder', t(key));
   });
 
+  updateDynamicPriceLabels();
+
   if (closeLightboxModal) {
     closeLightboxModal.setAttribute('aria-label', t('closeLightbox'));
   }
@@ -515,65 +847,6 @@ function applyLanguage(lang) {
     updateProductsCount();
   }
   renderCart();
-}
-
-// === Configuração da Loja (Admin) ===
-function loadStoreConfig() {
-  if (storePhoneInput) storePhoneInput.value = storeConfig.phone;
-  if (storeNameInput) storeNameInput.value = storeConfig.name;
-  if (storeExchangeRateInput) storeExchangeRateInput.value = storeConfig.exchangeRate.toFixed(2);
-  if (storeDefaultPriceInput) storeDefaultPriceInput.value = storeConfig.defaultPriceUSD.toFixed(2);
-  if (storeAutoRateCheckbox) storeAutoRateCheckbox.checked = storeConfig.autoRate;
-  updateHeaderRate();
-}
-
-function updateHeaderRate() {
-  if (headerRateDisplay) {
-    headerRateDisplay.textContent = storeConfig.exchangeRate.toFixed(2).replace('.', ',');
-  }
-  if (cartExchangeRate) {
-    cartExchangeRate.textContent = `1 USD = R$ ${storeConfig.exchangeRate.toFixed(2).replace('.', ',')}`;
-  }
-}
-
-function saveStoreConfig(e) {
-  e.preventDefault();
-  let cleanPhone = storePhoneInput.value.replace(/\D/g, '');
-  if (cleanPhone && !cleanPhone.startsWith('55') && cleanPhone.length <= 11) {
-    cleanPhone = '55' + cleanPhone;
-  }
-
-  storeConfig.phone = cleanPhone.length >= 10 ? cleanPhone : DEFAULT_WHATSAPP;
-  storeConfig.name = storeNameInput.value.trim() || 'Loja Tetê';
-  storeConfig.exchangeRate = parseFloat(storeExchangeRateInput.value) || 5.80;
-  storeConfig.defaultPriceUSD = parseFloat(storeDefaultPriceInput.value) || 8.00;
-  storeConfig.autoRate = storeAutoRateCheckbox ? storeAutoRateCheckbox.checked : true;
-
-  localStorage.setItem('store_whatsapp', storeConfig.phone);
-  localStorage.setItem('store_name', storeConfig.name);
-  localStorage.setItem('store_exchange_rate', storeConfig.exchangeRate);
-  localStorage.setItem('store_default_price_usd', storeConfig.defaultPriceUSD);
-  localStorage.setItem('store_auto_rate', storeConfig.autoRate ? '1' : '0');
-
-  cart = cart.map(item => {
-    const unitUSD = getCartItemUnitPriceUSD(item);
-    return {
-      ...item,
-      price_usd: unitUSD,
-      price_brl: unitUSD * storeConfig.exchangeRate
-    };
-  });
-  saveCartToStorage();
-
-  updateHeaderRate();
-  closeModal(modalSettings);
-  showToast(`Cotação atualizada: 1 USD = R$ ${storeConfig.exchangeRate.toFixed(2).replace('.', ',')}`);
-  renderProducts();
-  renderCart();
-
-  if (storeConfig.autoRate) {
-    fetchLiveExchangeRate();
-  }
 }
 
 // === Buscar Produtos (products.json + Sync Automático via /api/yupoo) ===
@@ -754,7 +1027,10 @@ function renderProducts() {
   }
 
   const fragment = document.createDocumentFragment();
-  const typeKeys = Object.keys(PRODUCT_TYPE_PRICES);
+  const typeKeys = Object.keys(storeConfig.prices);
+  const persoLabel = t('optPersonalization').replace(/\(\+\d+(?:\.\d+)?\$\)/, `(+${formatUsdShort(getAddonPriceUSD('personalization'))}$)`);
+  const patchLabel = t('optPatch').replace(/\(\+\d+(?:\.\d+)?\$\)/, `(+${formatUsdShort(getAddonPriceUSD('patch'))}$)`);
+  const sponsorLabel = t('optFullSponsor').replace(/\(\+\d+(?:\.\d+)?\$\)/, `(+${formatUsdShort(getAddonPriceUSD('full_sponsor'))}$)`);
 
   pageItems.forEach(prod => {
     const prodId = String(prod.id);
@@ -849,7 +1125,7 @@ function renderProducts() {
             <div class="card-addons-body" id="addons-body-${escapeHtml(prodId)}" style="display: none;">
               <label class="addon-checkbox-label">
                 <input type="checkbox" id="addon-perso-${escapeHtml(prodId)}" data-id="${escapeHtml(prodId)}" class="addon-checkbox">
-                <span>${escapeHtml(t('optPersonalization'))}</span>
+                <span>${escapeHtml(persoLabel)}</span>
               </label>
               <div class="addon-inputs-row" id="perso-inputs-${escapeHtml(prodId)}" style="display: none;">
                 <input type="text" id="custom-name-${escapeHtml(prodId)}" placeholder="${escapeHtml(t('customNamePlaceholder'))}" maxlength="15">
@@ -858,7 +1134,7 @@ function renderProducts() {
 
               <label class="addon-checkbox-label">
                 <input type="checkbox" id="addon-patch-${escapeHtml(prodId)}" data-id="${escapeHtml(prodId)}" class="addon-checkbox">
-                <span>${escapeHtml(t('optPatch'))}</span>
+                <span>${escapeHtml(patchLabel)}</span>
               </label>
               <div class="addon-inputs-row" id="patch-inputs-${escapeHtml(prodId)}" style="display: none;">
                 <input type="text" id="custom-patch-${escapeHtml(prodId)}" placeholder="${escapeHtml(t('customPatchPlaceholder'))}" maxlength="30" style="width:100%;">
@@ -866,7 +1142,7 @@ function renderProducts() {
 
               <label class="addon-checkbox-label">
                 <input type="checkbox" id="addon-sponsor-${escapeHtml(prodId)}" data-id="${escapeHtml(prodId)}" class="addon-checkbox">
-                <span>${escapeHtml(t('optFullSponsor'))}</span>
+                <span>${escapeHtml(sponsorLabel)}</span>
               </label>
             </div>
           </div>
@@ -905,13 +1181,13 @@ function calculateCardPrice(productId) {
   const sizeVal = sizeSelect ? sizeSelect.value : 'P (S)';
 
   let priceUSD = getBaseTypePriceUSD(typeKey);
-  const sizeSurcharge = SIZE_SURCHARGES[sizeVal] || 0;
+  const sizeSurcharge = getSizeSurchargeUSD(sizeVal);
   priceUSD += sizeSurcharge;
 
   let addonsSum = 0;
-  if (chkPerso && chkPerso.checked) addonsSum += ADDON_PRICES.personalization;
-  if (chkPatch && chkPatch.checked) addonsSum += ADDON_PRICES.patch;
-  if (chkSponsor && chkSponsor.checked) addonsSum += ADDON_PRICES.full_sponsor;
+  if (chkPerso && chkPerso.checked) addonsSum += getAddonPriceUSD('personalization');
+  if (chkPatch && chkPatch.checked) addonsSum += getAddonPriceUSD('patch');
+  if (chkSponsor && chkSponsor.checked) addonsSum += getAddonPriceUSD('full_sponsor');
   priceUSD += addonsSum;
 
   const priceBRL = priceUSD * storeConfig.exchangeRate;
@@ -926,7 +1202,7 @@ function calculateCardPrice(productId) {
   if (noticeDisplay) {
     const extraTotal = sizeSurcharge + addonsSum;
     if (extraTotal > 0) {
-      noticeDisplay.textContent = `(+$${extraTotal.toFixed(0)})`;
+      noticeDisplay.textContent = `(+$${formatUsdShort(extraTotal)})`;
       noticeDisplay.style.display = 'inline-block';
     } else {
       noticeDisplay.style.display = 'none';
@@ -1096,19 +1372,27 @@ function updateCartItemQty(index, delta) {
 }
 
 function updateShippingProgressUI(totalPieces) {
-  const pct = Math.min(100, Math.round((totalPieces / 5) * 100));
+  const freeMin = getFreeShippingMinPieces();
+  const pct = Math.min(100, Math.round((totalPieces / freeMin) * 100));
   if (progressBarFill) progressBarFill.style.width = `${pct}%`;
   if (progressTargetText) {
-    if (totalPieces >= 5) {
+    if (totalPieces >= freeMin) {
       progressTargetText.textContent = t('shippingFreeDone');
     } else {
-      progressTargetText.textContent = t('shippingRemaining', String(5 - totalPieces));
+      progressTargetText.textContent = t('shippingRemaining', String(freeMin - totalPieces));
     }
   }
 }
 
+function getDynamicShippingRulesText() {
+  const s = storeConfig.shipping;
+  const freeMin = getFreeShippingMinPieces();
+  return `Frete: 1 un = ${formatUsdShort(s['1'])}$ | 2 un = ${formatUsdShort(s['2'])}$ | 3 un = ${formatUsdShort(s['3'])}$ | 4 un = ${formatUsdShort(s['4'])}$ | ${freeMin}+ un = GRÁTIS!`;
+}
+
 function renderCart() {
   updateHeaderRate();
+  const freeMin = getFreeShippingMinPieces();
 
   if (cart.length === 0) {
     cartItemsContainer.innerHTML = `
@@ -1124,7 +1408,7 @@ function renderCart() {
     subtotalVal.textContent = 'R$ 0,00';
     if (shippingUsdVal) shippingUsdVal.textContent = '$ 0.00';
     if (shippingInfoBadge) {
-      shippingInfoBadge.innerHTML = `<i class="fa-solid fa-truck-fast" aria-hidden="true"></i> <span id="shipping-info-text">${escapeHtml(t('shippingRulesInfo'))}</span>`;
+      shippingInfoBadge.innerHTML = `<i class="fa-solid fa-truck-fast" aria-hidden="true"></i> <span id="shipping-info-text">${escapeHtml(currentLang === 'pt' ? getDynamicShippingRulesText() : t('shippingRulesInfo'))}</span>`;
       shippingInfoBadge.classList.remove('free');
     }
     if (totalUsdVal) totalUsdVal.textContent = '$ 0.00 USD';
@@ -1151,6 +1435,7 @@ function renderCart() {
 
     const typeLabel = getTypeLabel(item.typeKey || 'fan');
     const sizeLabel = getSizeLabel(item.size);
+    const surcharge = getSizeSurchargeUSD(item.size);
 
     const row = document.createElement('div');
     row.className = 'cart-item-row';
@@ -1160,16 +1445,16 @@ function renderCart() {
 
     let badgesHtml = '';
     if (item.hasPerso) {
-      badgesHtml += `<span class="cart-addon-pill"><i class="fa-solid fa-font" aria-hidden="true"></i> ${escapeHtml(item.customName || 'Sem Nome')} #${escapeHtml(item.customNumber || '0')} (+3$)</span>`;
+      badgesHtml += `<span class="cart-addon-pill"><i class="fa-solid fa-font" aria-hidden="true"></i> ${escapeHtml(item.customName || 'Sem Nome')} #${escapeHtml(item.customNumber || '0')} (+${formatUsdShort(getAddonPriceUSD('personalization'))}$)</span>`;
     }
     if (item.hasPatch) {
-      badgesHtml += `<span class="cart-addon-pill"><i class="fa-solid fa-shield" aria-hidden="true"></i> Patch: ${escapeHtml(item.customPatch || 'Sim')} (+1$)</span>`;
+      badgesHtml += `<span class="cart-addon-pill"><i class="fa-solid fa-shield" aria-hidden="true"></i> Patch: ${escapeHtml(item.customPatch || 'Sim')} (+${formatUsdShort(getAddonPriceUSD('patch'))}$)</span>`;
     }
     if (item.hasSponsor) {
-      badgesHtml += `<span class="cart-addon-pill"><i class="fa-solid fa-star" aria-hidden="true"></i> Patrocínio (+5$)</span>`;
+      badgesHtml += `<span class="cart-addon-pill"><i class="fa-solid fa-star" aria-hidden="true"></i> Patrocínio (+${formatUsdShort(getAddonPriceUSD('full_sponsor'))}$)</span>`;
     }
-    if (item.sizeSurcharge > 0) {
-      badgesHtml += `<span class="cart-surcharge-tag">${escapeHtml(t('tamSpecialTag', item.sizeSurcharge.toFixed(0)))}</span>`;
+    if (surcharge > 0) {
+      badgesHtml += `<span class="cart-surcharge-tag">${escapeHtml(t('tamSpecialTag', formatUsdShort(surcharge)))}</span>`;
     }
 
     row.innerHTML = `
@@ -1224,11 +1509,11 @@ function renderCart() {
   }
 
   if (shippingInfoBadge) {
-    if (totalPieces >= 5) {
+    if (totalPieces >= freeMin) {
       shippingInfoBadge.innerHTML = `<i class="fa-solid fa-truck-fast" aria-hidden="true"></i> <strong style="color: #16a34a;">${escapeHtml(t('shippingFree'))}</strong>`;
       shippingInfoBadge.classList.add('free');
     } else {
-      const remaining = 5 - totalPieces;
+      const remaining = freeMin - totalPieces;
       shippingInfoBadge.innerHTML = `<i class="fa-solid fa-truck-fast" aria-hidden="true"></i> <span>${escapeHtml(t('shippingPiecesProgress', String(totalPieces), String(remaining)))}</span>`;
       shippingInfoBadge.classList.remove('free');
     }
@@ -1308,18 +1593,19 @@ function buildWhatsAppOrderMessage() {
 
     const typeLabel = getTypeLabel(item.typeKey || 'fan');
     const sizeLabel = getSizeLabel(item.size);
+    const surcharge = getSizeSurchargeUSD(item.size);
 
     itemsText += `${idx + 1}️⃣ *${item.model}*\n`;
     itemsText += `   👕 ${t('waType')} *${typeLabel}*\n`;
     itemsText += `   📐 ${t('waSize')} *${sizeLabel}*`;
-    if (item.sizeSurcharge > 0) itemsText += ` _(+ $${item.sizeSurcharge.toFixed(0)})_`;
+    if (surcharge > 0) itemsText += ` _(+ $${formatUsdShort(surcharge)})_`;
     itemsText += `\n`;
 
     if (item.hasPerso || item.hasPatch || item.hasSponsor) {
       itemsText += `   ✨ ${t('waCustomizations')}\n`;
-      if (item.hasPerso) itemsText += `      • Nome: *${item.customName || '-'}* | Nº: *${item.customNumber || '-'}* (+3$)\n`;
-      if (item.hasPatch) itemsText += `      • Patch: *${item.customPatch || 'Padrão'}* (+1$)\n`;
-      if (item.hasSponsor) itemsText += `      • Patrocinador Completo (+5$)\n`;
+      if (item.hasPerso) itemsText += `      • Nome: *${item.customName || '-'}* | Nº: *${item.customNumber || '-'}* (+${formatUsdShort(getAddonPriceUSD('personalization'))}$)\n`;
+      if (item.hasPatch) itemsText += `      • Patch: *${item.customPatch || 'Padrão'}* (+${formatUsdShort(getAddonPriceUSD('patch'))}$)\n`;
+      if (item.hasSponsor) itemsText += `      • Patrocinador Completo (+${formatUsdShort(getAddonPriceUSD('full_sponsor'))}$)\n`;
     }
 
     itemsText += `   🔢 ${t('waQty')} *${item.quantity}* un.\n`;
@@ -1490,9 +1776,7 @@ function setupEventListeners() {
     });
   }
 
-  if (btnClearDeeplink) {
-    btnClearDeeplink.addEventListener('click', clearDeepLink);
-  }
+  if (btnClearDeeplink) btnClearDeeplink.addEventListener('click', clearDeepLink);
 
   if (sortSelect) {
     sortSelect.addEventListener('change', () => {
@@ -1510,6 +1794,23 @@ function setupEventListeners() {
     });
   });
 
+  // Abas do Painel Admin
+  if (modalSettings) {
+    modalSettings.addEventListener('click', (e) => {
+      const tab = e.target.closest('.admin-tab');
+      if (!tab) return;
+      const target = tab.getAttribute('data-admin-tab');
+      modalSettings.querySelectorAll('.admin-tab').forEach(tb => {
+        const isAct = tb === tab;
+        tb.classList.toggle('active', isAct);
+        tb.setAttribute('aria-selected', String(isAct));
+      });
+      modalSettings.querySelectorAll('.admin-tab-panel').forEach(panel => {
+        panel.classList.toggle('active', panel.id === `admin-panel-${target}`);
+      });
+    });
+  }
+
   // Abas do Guia de Tamanhos
   if (modalSizeGuide) {
     modalSizeGuide.addEventListener('click', (e) => {
@@ -1524,6 +1825,26 @@ function setupEventListeners() {
       modalSizeGuide.querySelectorAll('.size-table-panel').forEach(panel => {
         panel.classList.toggle('active', panel.id === `size-panel-${target}`);
       });
+    });
+  }
+
+  // Atalho secreto: 5 cliques rápidos no ícone da loja no rodapé abrem o Modo Admin
+  if (footerAdminTrigger) {
+    let secretClicks = 0;
+    let secretTimer = null;
+    footerAdminTrigger.addEventListener('click', () => {
+      secretClicks += 1;
+      clearTimeout(secretTimer);
+      secretTimer = setTimeout(() => { secretClicks = 0; }, 2000);
+      if (secretClicks >= 5) {
+        secretClicks = 0;
+        sessionStorage.setItem('loja_admin_mode', '1');
+        isAdminMode = true;
+        applyAdminVisibility();
+        populateAdminForm();
+        openModal(modalSettings, footerAdminTrigger);
+        showToast('Modo Admin ativado!');
+      }
     });
   }
 
@@ -1647,39 +1968,57 @@ function setupEventListeners() {
     });
   }
 
-  if (mobileCartScrollBtn) {
-    mobileCartScrollBtn.addEventListener('click', () => setCartDrawerOpen(true));
-  }
-
-  if (closeCartDrawerBtn) {
-    closeCartDrawerBtn.addEventListener('click', () => setCartDrawerOpen(false));
-  }
-
-  if (cartBackdrop) {
-    cartBackdrop.addEventListener('click', () => setCartDrawerOpen(false));
-  }
+  if (mobileCartScrollBtn) mobileCartScrollBtn.addEventListener('click', () => setCartDrawerOpen(true));
+  if (closeCartDrawerBtn) closeCartDrawerBtn.addEventListener('click', () => setCartDrawerOpen(false));
+  if (cartBackdrop) cartBackdrop.addEventListener('click', () => setCartDrawerOpen(false));
 
   if (btnBackToTop) {
     window.addEventListener('scroll', () => {
       btnBackToTop.classList.toggle('visible', window.scrollY > 400);
     }, { passive: true });
-
     btnBackToTop.addEventListener('click', () => {
       window.scrollTo({ top: 0, behavior: 'smooth' });
     });
   }
 
-  // Modal Settings (apenas em ?admin=1)
+  // Modal Admin Settings & Toolbar
   if (rateBadgePill) {
     rateBadgePill.addEventListener('click', () => {
-      if (isAdminMode) openModal(modalSettings, rateBadgePill);
+      if (isAdminMode) {
+        populateAdminForm();
+        openModal(modalSettings, rateBadgePill);
+      }
     });
   }
-  if (openSettingsBtn) openSettingsBtn.addEventListener('click', () => openModal(modalSettings, openSettingsBtn));
+  if (openSettingsBtn) openSettingsBtn.addEventListener('click', () => { populateAdminForm(); openModal(modalSettings, openSettingsBtn); });
+  if (adminBarOpenBtn) adminBarOpenBtn.addEventListener('click', () => { populateAdminForm(); openModal(modalSettings, adminBarOpenBtn); });
+  if (adminBarExportBtn) adminBarExportBtn.addEventListener('click', exportStoreConfigJson);
+  if (adminBarExitBtn) adminBarExitBtn.addEventListener('click', exitAdminMode);
   if (closeSettingsModal) closeSettingsModal.addEventListener('click', () => closeModal(modalSettings));
   if (cancelSettingsModal) cancelSettingsModal.addEventListener('click', () => closeModal(modalSettings));
   document.getElementById('backdrop-settings')?.addEventListener('click', () => closeModal(modalSettings));
   if (formSettings) formSettings.addEventListener('submit', saveStoreConfig);
+
+  if (btnFetchRateNow) {
+    btnFetchRateNow.addEventListener('click', () => {
+      const spreadVal = parseFloat(storeRateSpreadInput?.value);
+      if (Number.isFinite(spreadVal) && spreadVal >= 0) {
+        storeConfig.rateSpread = spreadVal;
+      }
+      fetchLiveExchangeRate(true);
+    });
+  }
+  if (btnExportStoreConfig) btnExportStoreConfig.addEventListener('click', exportStoreConfigJson);
+  if (btnCopyAdminLink) {
+    btnCopyAdminLink.addEventListener('click', async () => {
+      const adminUrl = `${window.location.origin}${window.location.pathname}?admin=1`;
+      if (await copyTextToClipboard(adminUrl)) {
+        showToast('Link do Modo Admin copiado!');
+      }
+    });
+  }
+  if (btnResetStoreConfig) btnResetStoreConfig.addEventListener('click', resetStoreConfigToServer);
+  if (btnExitAdminMode) btnExitAdminMode.addEventListener('click', exitAdminMode);
 
   // Modal Size Guide
   if (openSizeGuideBtn) openSizeGuideBtn.addEventListener('click', () => openModal(modalSizeGuide, openSizeGuideBtn));
