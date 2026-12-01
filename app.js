@@ -1831,9 +1831,12 @@ function renderProducts() {
       </button>
     ` : '';
 
+    const shortTypeBadge = getTypeLabel(defaultType).replace(/\s*\([^)]*\)/g, '').trim();
+
     card.innerHTML = `
-      <div class="product-image-container">
-        <div class="card-floating-actions">
+      <div class="product-image-container clean-card-media">
+        <span class="card-type-pill">${escapeHtml(shortTypeBadge)}</span>
+        <div class="card-floating-actions clean-card-actions">
           <button type="button" class="card-action-icon btn-favorite ${isFav ? 'is-fav' : ''}" data-id="${escapeHtml(prodId)}" aria-pressed="${isFav}" aria-label="${escapeHtml(t('catFavorites'))}" title="${escapeHtml(t('catFavorites'))}">
             <i class="${isFav ? 'fa-solid' : 'fa-regular'} fa-heart" aria-hidden="true"></i>
           </button>
@@ -1855,93 +1858,20 @@ function renderProducts() {
           referrerpolicy="no-referrer"
           onerror="this.onerror=null; this.src='https://placehold.co/400x400?text=Sem+Foto';"
         >
-        <button type="button" class="product-badge-source btn-open-gallery" data-id="${escapeHtml(prodId)}" title="${escapeHtml(t('viewPhotos'))}">
-          <i class="fa-regular fa-images" aria-hidden="true"></i> ${escapeHtml(t('viewPhotos'))}
-        </button>
       </div>
 
-      <div class="product-body">
-        <h3 class="product-title" title="${safeModel}">${safeModel}</h3>
+      <div class="product-body clean-card-body">
+        <h3 class="product-title clean-card-title" data-open-sheet="${escapeHtml(prodId)}" title="${safeModel}">${safeModel}</h3>
 
-        <div class="product-price-container">
-          <div class="price-usd-main">
-            <span class="currency-symbol">$</span>
-            <span class="amount-usd" id="card-price-usd-${escapeHtml(prodId)}">${baseTypePriceUSD.toFixed(2)}</span>
-            <span class="currency-tag">USD</span>
-            <span class="surcharge-notice" id="surcharge-notice-${escapeHtml(prodId)}" style="display:none;"></span>
-          </div>
-          <div class="price-brl-converted">
-            <span id="card-price-brl-${escapeHtml(prodId)}">≈ R$ ${baseTypePriceBRL.toFixed(2).replace('.', ',')}</span>
-          </div>
+        <div class="clean-price-row">
+          <strong class="clean-price-brl" id="card-price-brl-${escapeHtml(prodId)}">R$ ${baseTypePriceBRL.toFixed(2).replace('.', ',')}</strong>
+          <span class="clean-price-usd" id="card-price-usd-${escapeHtml(prodId)}">$${baseTypePriceUSD.toFixed(2)}</span>
         </div>
 
-        <div class="mobile-card-cta-wrap">
-          <button type="button" class="btn-open-product-sheet" data-id="${escapeHtml(prodId)}">
-            <i class="fa-solid fa-bag-shopping" aria-hidden="true"></i> ${escapeHtml(t('chooseOptions'))}
-          </button>
-        </div>
-
-        <div class="product-config">
-          <div class="config-row">
-            <span class="config-label"><i class="fa-solid fa-tags" aria-hidden="true"></i> ${escapeHtml(t('versionType'))}</span>
-            <select class="type-select" id="type-select-${escapeHtml(prodId)}" data-id="${escapeHtml(prodId)}" aria-label="${escapeHtml(t('versionType'))}">
-              ${typeOptionsHtml}
-            </select>
-          </div>
-
-          <div class="config-row">
-            <span class="config-label">
-              <i class="fa-solid fa-shirt" aria-hidden="true"></i> ${escapeHtml(t('sizeVersion'))}
-              <button type="button" class="size-guide-inline-btn" data-open-size-guide="1">${escapeHtml(t('sizeGuideBtn'))}</button>
-            </span>
-            <select class="size-select" id="size-select-${escapeHtml(prodId)}" data-id="${escapeHtml(prodId)}" aria-label="${escapeHtml(t('sizeVersion'))}">
-              ${sizeOptionsHtml}
-            </select>
-          </div>
-
-          <div class="card-addons-box">
-            <button type="button" class="card-addons-header" data-id="${escapeHtml(prodId)}" aria-expanded="false">
-              <span><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> ${escapeHtml(t('customizationTitle'))}</span>
-              <i class="fa-solid fa-chevron-down addon-toggle-icon" id="addon-icon-${escapeHtml(prodId)}" aria-hidden="true"></i>
-            </button>
-            <div class="card-addons-body" id="addons-body-${escapeHtml(prodId)}" style="display: none;">
-              <label class="addon-checkbox-label">
-                <input type="checkbox" id="addon-perso-${escapeHtml(prodId)}" data-id="${escapeHtml(prodId)}" class="addon-checkbox">
-                <span>${escapeHtml(persoLabel)}</span>
-              </label>
-              <div class="addon-inputs-row" id="perso-inputs-${escapeHtml(prodId)}" style="display: none;">
-                <input type="text" id="custom-name-${escapeHtml(prodId)}" placeholder="${escapeHtml(t('customNamePlaceholder'))}" maxlength="15">
-                <input type="text" id="custom-number-${escapeHtml(prodId)}" placeholder="${escapeHtml(t('customNumberPlaceholder'))}" maxlength="3">
-              </div>
-
-              <label class="addon-checkbox-label">
-                <input type="checkbox" id="addon-patch-${escapeHtml(prodId)}" data-id="${escapeHtml(prodId)}" class="addon-checkbox">
-                <span>${escapeHtml(patchLabel)}</span>
-              </label>
-              <div class="addon-inputs-row" id="patch-inputs-${escapeHtml(prodId)}" style="display: none;">
-                <input type="text" id="custom-patch-${escapeHtml(prodId)}" placeholder="${escapeHtml(t('customPatchPlaceholder'))}" maxlength="30" style="width:100%;">
-              </div>
-
-              <label class="addon-checkbox-label">
-                <input type="checkbox" id="addon-sponsor-${escapeHtml(prodId)}" data-id="${escapeHtml(prodId)}" class="addon-checkbox">
-                <span>${escapeHtml(sponsorLabel)}</span>
-              </label>
-            </div>
-          </div>
-
-          <div class="config-row">
-            <span class="config-label"><i class="fa-solid fa-calculator" aria-hidden="true"></i> ${escapeHtml(t('qty'))}</span>
-            <div class="qty-control">
-              <button type="button" class="qty-btn btn-minus" data-id="${escapeHtml(prodId)}" aria-label="Diminuir quantidade">-</button>
-              <input type="text" class="qty-val" id="qty-input-${escapeHtml(prodId)}" value="1" readonly aria-label="Quantidade">
-              <button type="button" class="qty-btn btn-plus" data-id="${escapeHtml(prodId)}" aria-label="Aumentar quantidade">+</button>
-            </div>
-          </div>
-
-          <button type="button" class="btn-add-to-cart add-to-cart" data-id="${escapeHtml(prodId)}">
-            <i class="fa-solid fa-cart-plus" aria-hidden="true"></i> ${escapeHtml(t('addToCart'))}
-          </button>
-        </div>
+        <button type="button" class="btn-open-product-sheet clean-card-cta" data-id="${escapeHtml(prodId)}">
+          <span>${escapeHtml(t('chooseOptions'))}</span>
+          <i class="fa-solid fa-arrow-right" aria-hidden="true"></i>
+        </button>
       </div>
     `;
 
@@ -2659,9 +2589,7 @@ function setupEventListeners() {
       if (!card) return;
       const prodId = card.getAttribute('data-featured-id');
       if (!prodId) return;
-      deepLinkProductId = prodId;
-      applyFilters();
-      document.getElementById('products-grid')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      openProductSheet(prodId, card);
     });
   }
   if (featuredPrevBtn && featuredTrack) {
@@ -2885,24 +2813,10 @@ function setupEventListeners() {
       return;
     }
 
-    const sheetBtn = e.target.closest('.btn-open-product-sheet');
-    if (sheetBtn) {
-      openProductSheet(sheetBtn.getAttribute('data-id'), sheetBtn);
-      return;
-    }
-
-    const galleryTrigger = e.target.closest('.product-img, .btn-open-gallery');
-    if (galleryTrigger) {
-      const prodId = galleryTrigger.getAttribute('data-id');
-      if (window.innerWidth <= 640 && galleryTrigger.classList.contains('product-img')) {
-        openProductSheet(prodId, galleryTrigger);
-        return;
-      }
-      const prod = allProducts.find(p => String(p.id) === String(prodId));
-      const fallbackSrc = prod && prod.image
-        ? `/proxy-img?url=${encodeURIComponent(prod.image)}`
-        : (galleryTrigger.src || '');
-      openProductGallery(prod, fallbackSrc, galleryTrigger);
+    const sheetTrigger = e.target.closest('.btn-open-product-sheet, [data-open-sheet], .product-img');
+    if (sheetTrigger) {
+      const prodId = sheetTrigger.getAttribute('data-id') || sheetTrigger.getAttribute('data-open-sheet');
+      openProductSheet(prodId, sheetTrigger);
       return;
     }
 
@@ -3161,6 +3075,12 @@ function setupEventListeners() {
   if (backdropLightbox) backdropLightbox.addEventListener('click', () => closeModal(modalLightbox));
 
   document.addEventListener('keydown', (e) => {
+    if (e.key === '/' && searchInput && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) {
+      e.preventDefault();
+      searchInput.focus();
+      return;
+    }
+
     if (modalLightbox && modalLightbox.classList.contains('active')) {
       if (e.key === 'ArrowRight') { stepGallery(1); return; }
       if (e.key === 'ArrowLeft') { stepGallery(-1); return; }

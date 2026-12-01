@@ -125,43 +125,23 @@
     </div>
   </header>
 
-  <!-- Banner Informativo -->
+  <!-- Hero Editorial Clean -->
   <section class="hero-banner">
     <div class="container">
-      <div class="banner-card">
+      <div class="banner-card clean-hero">
         <div class="banner-info">
           <div class="banner-badge">
-            <i class="fa-solid fa-bolt" aria-hidden="true"></i>
-            <span data-i18n="bannerBadge">Catálogo 2026/27 Sincronizado com Yupoo</span>
+            <span class="badge-dot" aria-hidden="true"></span>
+            <span data-i18n="bannerBadge">Coleção 2026/27 Sincronizada</span>
           </div>
-          <h2 data-i18n="bannerTitle">Catálogo Premium de Camisas de Time 🔥</h2>
-          <p data-i18n="bannerDesc">Selecione modelo, versão, tamanho, customizações e frete. Preço em dólares
-            convertido automaticamente para reais.</p>
-
-          <div class="banner-perks">
-            <span class="perk-tag"><i class="fa-solid fa-truck-fast" aria-hidden="true"></i> <span
-                data-i18n="perkFreeShipping">Frete Grátis 5+ Peças</span></span>
-            <span class="perk-tag"><i class="fa-brands fa-whatsapp" aria-hidden="true"></i> <span
-                data-i18n="perkWhatsApp">Atendimento Direto</span></span>
-            <span class="perk-tag"><i class="fa-solid fa-tags" aria-hidden="true"></i> <span
-                data-i18n="perkFactoryPrice">Preço Direto da Fábrica</span></span>
-          </div>
-        </div>
-
-        <div class="banner-stats">
-          <div class="stat-pill">
-            <div class="stat-icon-wrap" aria-hidden="true"><i class="fa-solid fa-boxes-stacked"></i></div>
-            <div class="stat-info-text">
-              <span class="stat-lbl" data-i18n="productsStat">Produtos</span>
-              <strong id="catalog-total-stat">1.888</strong>
-            </div>
-          </div>
-          <div class="stat-pill highlight">
-            <div class="stat-icon-wrap wa" aria-hidden="true"><i class="fa-brands fa-whatsapp"></i></div>
-            <div class="stat-info-text">
-              <span class="stat-lbl">Checkout</span>
-              <strong data-i18n="directOrder">Pedido Direto</strong>
-            </div>
+          <h2 data-i18n="bannerTitle">Camisas de Time 2026/27</h2>
+          <p data-i18n="bannerDesc">Qualidade de fábrica com conversão automática em reais e envio direto com rastreio.</p>
+          <div class="hero-highlights">
+            <span><i class="fa-solid fa-truck-fast" aria-hidden="true"></i> <span data-i18n="perkFreeShipping">Frete Grátis 5+ Peças</span></span>
+            <span class="hero-sep" aria-hidden="true">•</span>
+            <span><strong id="catalog-total-stat">1.888</strong> <span data-i18n="productsStat">modelos</span></span>
+            <span class="hero-sep" aria-hidden="true">•</span>
+            <span><i class="fa-brands fa-whatsapp" aria-hidden="true"></i> <span data-i18n="perkWhatsApp">Atendimento Direto</span></span>
           </div>
         </div>
       </div>
@@ -190,17 +170,29 @@
     <!-- Coluna do Catálogo -->
     <section class="products-section" aria-label="Catálogo de Produtos">
       <div class="section-controls">
-        <div class="search-row">
-          <div class="search-box">
-            <i class="fa-solid fa-magnifying-glass search-icon" aria-hidden="true"></i>
+        <div class="search-row clean-search-stack">
+          <div class="search-box clean-search-box">
+            <span class="search-lupa-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="11" cy="11" r="7.5"></circle>
+                <line x1="20" y1="20" x2="16.65" y2="16.65"></line>
+              </svg>
+            </span>
             <input type="text" id="search-input" autocomplete="off" data-i18n-placeholder="searchPlaceholder"
-              placeholder="Buscar por time, seleção ou modelo (ex: Real Madrid, Barcelona, Brasil)..."
+              placeholder="Buscar time, seleção ou modelo (ex: Real Madrid, Flamengo, Brasil)..."
               aria-label="Buscar produtos">
             <button type="button" id="clear-search-btn" class="clear-search-btn" style="display:none;"
-              title="Limpar busca" aria-label="Limpar busca">&times;</button>
+              title="Limpar busca" aria-label="Limpar busca">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
+                <line x1="18" y1="6" x2="6" y2="18"></line>
+                <line x1="6" y1="6" x2="18" y2="18"></line>
+              </svg>
+            </button>
             <div id="search-suggestions" class="search-suggestions" role="listbox" hidden></div>
           </div>
+
           <div class="popular-searches" id="popular-searches" aria-label="Buscas populares">
+            <span class="pop-label">Em alta:</span>
             <button type="button" class="pop-term" data-term="Real Madrid">Real Madrid</button>
             <button type="button" class="pop-term" data-term="Flamengo">Flamengo</button>
             <button type="button" class="pop-term" data-term="Brasil">Brasil</button>
@@ -213,14 +205,13 @@
         <!-- Chips de Categoria Rápida -->
         <div class="category-chips" id="category-chips" role="tablist" aria-label="Filtrar por categoria">
           <button type="button" class="chip active" role="tab" aria-selected="true" data-filter="all" data-i18n="catAll">Todos</button>
-          <button type="button" class="chip" role="tab" aria-selected="false" data-filter="fan" data-i18n="catFan">👕 Fan ($8)</button>
-          <button type="button" class="chip" role="tab" aria-selected="false" data-filter="player" data-i18n="catPlayer">⚡ Players ($10)</button>
-          <button type="button" class="chip" role="tab" aria-selected="false" data-filter="retro" data-i18n="catRetro">⏳ Retro ($12)</button>
-          <button type="button" class="chip" role="tab" aria-selected="false" data-filter="kids" data-i18n="catKids">👦 Conjunto Kids ($10)</button>
-          <button type="button" class="chip" role="tab" aria-selected="false" data-filter="long_sleeve" data-i18n="catLongSleeve">🥼 Manga Longa
-            ($13)</button>
-          <button type="button" class="chip" role="tab" aria-selected="false" data-filter="training" data-i18n="catTraining">🏃 Treino ($22)</button>
-          <button type="button" class="chip chip-favorites" role="tab" aria-selected="false" data-filter="favorites" id="chip-favorites">❤️ <span data-i18n="catFavorites">Favoritos</span> (<span id="fav-count-badge">0</span>)</button>
+          <button type="button" class="chip" role="tab" aria-selected="false" data-filter="fan" data-i18n="catFan">Fan ($8)</button>
+          <button type="button" class="chip" role="tab" aria-selected="false" data-filter="player" data-i18n="catPlayer">Player ($10)</button>
+          <button type="button" class="chip" role="tab" aria-selected="false" data-filter="retro" data-i18n="catRetro">Retrô ($12)</button>
+          <button type="button" class="chip" role="tab" aria-selected="false" data-filter="kids" data-i18n="catKids">Kids ($10)</button>
+          <button type="button" class="chip" role="tab" aria-selected="false" data-filter="long_sleeve" data-i18n="catLongSleeve">Manga Longa ($13)</button>
+          <button type="button" class="chip" role="tab" aria-selected="false" data-filter="training" data-i18n="catTraining">Treino ($22)</button>
+          <button type="button" class="chip chip-favorites" role="tab" aria-selected="false" data-filter="favorites" id="chip-favorites"><i class="fa-solid fa-heart" aria-hidden="true"></i> <span data-i18n="catFavorites">Favoritos</span> (<span id="fav-count-badge">0</span>)</button>
         </div>
 
         <!-- Filtros Rápidos por Liga / Seleções -->
@@ -690,7 +681,7 @@
     </div>
   </div>
 
-  <!-- Bottom Sheet: Configurador Mobile / Quick View de Produto -->
+  <!-- Quick View Desktop (2 colunas) / Bottom Sheet Mobile -->
   <div class="modal product-sheet-modal" id="modal-product-sheet" role="dialog" aria-modal="true"
     aria-labelledby="sheet-product-title" aria-hidden="true">
     <div class="modal-backdrop" id="backdrop-product-sheet"></div>
@@ -708,80 +699,80 @@
         <button type="button" class="btn-close-modal" id="close-product-sheet" aria-label="Fechar produto">&times;</button>
       </div>
 
-      <div class="sheet-body">
-        <!-- Galeria do Produto -->
-        <div class="sheet-gallery">
-          <button type="button" class="sheet-gal-nav prev" id="sheet-gal-prev" aria-label="Foto anterior" hidden>
-            <i class="fa-solid fa-chevron-left" aria-hidden="true"></i>
-          </button>
-          <img id="sheet-main-img" src="" alt="" referrerpolicy="no-referrer">
-          <button type="button" class="sheet-gal-nav next" id="sheet-gal-next" aria-label="Próxima foto" hidden>
-            <i class="fa-solid fa-chevron-right" aria-hidden="true"></i>
-          </button>
-          <span class="sheet-gal-counter" id="sheet-gal-counter">1 / 1</span>
-        </div>
-        <div class="sheet-thumbs" id="sheet-thumbs" hidden></div>
-
-        <!-- Versão / Tipo -->
-        <div class="sheet-field">
-          <label for="sheet-type-select" class="sheet-label">
-            <i class="fa-solid fa-tags" aria-hidden="true"></i> <span data-i18n="versionType">Tipo / Versão</span>
-          </label>
-          <select id="sheet-type-select" class="sheet-select"></select>
-        </div>
-
-        <!-- Tamanho (Botões grandes para toque) -->
-        <div class="sheet-field">
-          <div class="sheet-label-row">
-            <span class="sheet-label"><i class="fa-solid fa-shirt" aria-hidden="true"></i> <span data-i18n="selectSize">Escolha o Tamanho</span></span>
-            <button type="button" class="size-guide-inline-btn" id="sheet-size-guide-btn" data-i18n="sizeGuideBtn">Guia de Tamanhos</button>
+      <div class="sheet-body sheet-grid-layout">
+        <!-- Coluna Esquerda: Galeria do Álbum -->
+        <div class="sheet-col-media">
+          <div class="sheet-gallery">
+            <button type="button" class="sheet-gal-nav prev" id="sheet-gal-prev" aria-label="Foto anterior" hidden>
+              <i class="fa-solid fa-chevron-left" aria-hidden="true"></i>
+            </button>
+            <img id="sheet-main-img" src="" alt="" referrerpolicy="no-referrer">
+            <button type="button" class="sheet-gal-nav next" id="sheet-gal-next" aria-label="Próxima foto" hidden>
+              <i class="fa-solid fa-chevron-right" aria-hidden="true"></i>
+            </button>
+            <span class="sheet-gal-counter" id="sheet-gal-counter">1 / 1</span>
           </div>
-          <div class="sheet-size-pills" id="sheet-size-pills" role="radiogroup" aria-label="Tamanho"></div>
+          <div class="sheet-thumbs" id="sheet-thumbs" hidden></div>
         </div>
 
-        <!-- Adicionais / Personalização -->
-        <div class="sheet-addons-card">
-          <button type="button" class="sheet-addons-toggle" id="sheet-addons-toggle" aria-expanded="false">
-            <span><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> <span data-i18n="customizationTitle">Adicionais do Item:</span></span>
-            <i class="fa-solid fa-chevron-down" id="sheet-addons-chevron" aria-hidden="true"></i>
-          </button>
-          <div class="sheet-addons-body" id="sheet-addons-body" hidden>
-            <label class="addon-checkbox-label">
-              <input type="checkbox" id="sheet-addon-perso" class="sheet-addon-chk">
-              <span id="sheet-addon-perso-lbl">Personalização (Nome + Nº) (+3$)</span>
+        <!-- Coluna Direita: Configuração do Item -->
+        <div class="sheet-col-config">
+          <div class="sheet-field">
+            <label for="sheet-type-select" class="sheet-label">
+              <i class="fa-solid fa-tags" aria-hidden="true"></i> <span data-i18n="versionType">Tipo / Versão</span>
             </label>
-            <div class="addon-inputs-row" id="sheet-perso-inputs" hidden>
-              <input type="text" id="sheet-custom-name" maxlength="15" placeholder="Nome (Ex: NEYMAR JR)">
-              <input type="text" id="sheet-custom-number" maxlength="3" placeholder="Nº (Ex: 10)">
-            </div>
-
-            <label class="addon-checkbox-label">
-              <input type="checkbox" id="sheet-addon-patch" class="sheet-addon-chk">
-              <span id="sheet-addon-patch-lbl">Patch de Manga (+1$)</span>
-            </label>
-            <div class="addon-inputs-row" id="sheet-patch-inputs" hidden>
-              <input type="text" id="sheet-custom-patch" maxlength="30" placeholder="Qual patch? (Ex: Champions)" style="width:100%;">
-            </div>
-
-            <label class="addon-checkbox-label">
-              <input type="checkbox" id="sheet-addon-sponsor" class="sheet-addon-chk">
-              <span id="sheet-addon-sponsor-lbl">Patrocinador Completo (+5$)</span>
-            </label>
+            <select id="sheet-type-select" class="sheet-select"></select>
           </div>
-        </div>
 
-        <!-- Quantidade -->
-        <div class="sheet-qty-row">
-          <span class="sheet-label"><i class="fa-solid fa-calculator" aria-hidden="true"></i> <span data-i18n="qty">Qtd</span></span>
-          <div class="qty-control sheet-qty-control">
-            <button type="button" class="qty-btn" id="sheet-qty-minus" aria-label="Diminuir quantidade">-</button>
-            <input type="text" class="qty-val" id="sheet-qty-input" value="1" readonly aria-label="Quantidade">
-            <button type="button" class="qty-btn" id="sheet-qty-plus" aria-label="Aumentar quantidade">+</button>
+          <div class="sheet-field">
+            <div class="sheet-label-row">
+              <span class="sheet-label"><i class="fa-solid fa-shirt" aria-hidden="true"></i> <span data-i18n="selectSize">Escolha o Tamanho</span></span>
+              <button type="button" class="size-guide-inline-btn" id="sheet-size-guide-btn" data-i18n="sizeGuideBtn">Guia de Tamanhos</button>
+            </div>
+            <div class="sheet-size-pills" id="sheet-size-pills" role="radiogroup" aria-label="Tamanho"></div>
+          </div>
+
+          <div class="sheet-addons-card">
+            <button type="button" class="sheet-addons-toggle" id="sheet-addons-toggle" aria-expanded="false">
+              <span><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> <span data-i18n="customizationTitle">Adicionais do Item:</span></span>
+              <i class="fa-solid fa-chevron-down" id="sheet-addons-chevron" aria-hidden="true"></i>
+            </button>
+            <div class="sheet-addons-body" id="sheet-addons-body" hidden>
+              <label class="addon-checkbox-label">
+                <input type="checkbox" id="sheet-addon-perso" class="sheet-addon-chk">
+                <span id="sheet-addon-perso-lbl">Personalização (Nome + Nº) (+3$)</span>
+              </label>
+              <div class="addon-inputs-row" id="sheet-perso-inputs" hidden>
+                <input type="text" id="sheet-custom-name" maxlength="15" placeholder="Nome (Ex: NEYMAR JR)">
+                <input type="text" id="sheet-custom-number" maxlength="3" placeholder="Nº (Ex: 10)">
+              </div>
+
+              <label class="addon-checkbox-label">
+                <input type="checkbox" id="sheet-addon-patch" class="sheet-addon-chk">
+                <span id="sheet-addon-patch-lbl">Patch de Manga (+1$)</span>
+              </label>
+              <div class="addon-inputs-row" id="sheet-patch-inputs" hidden>
+                <input type="text" id="sheet-custom-patch" maxlength="30" placeholder="Qual patch? (Ex: Champions)" style="width:100%;">
+              </div>
+
+              <label class="addon-checkbox-label">
+                <input type="checkbox" id="sheet-addon-sponsor" class="sheet-addon-chk">
+                <span id="sheet-addon-sponsor-lbl">Patrocinador Completo (+5$)</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="sheet-qty-row">
+            <span class="sheet-label"><i class="fa-solid fa-calculator" aria-hidden="true"></i> <span data-i18n="qty">Qtd</span></span>
+            <div class="qty-control sheet-qty-control">
+              <button type="button" class="qty-btn" id="sheet-qty-minus" aria-label="Diminuir quantidade">-</button>
+              <input type="text" class="qty-val" id="sheet-qty-input" value="1" readonly aria-label="Quantidade">
+              <button type="button" class="qty-btn" id="sheet-qty-plus" aria-label="Aumentar quantidade">+</button>
+            </div>
           </div>
         </div>
       </div>
 
-      <!-- Rodapé Fixo com Botão Comprar -->
       <div class="sheet-footer">
         <button type="button" id="sheet-add-to-cart-btn" class="btn-add-to-cart sheet-cta-btn">
           <i class="fa-solid fa-cart-plus" aria-hidden="true"></i>
