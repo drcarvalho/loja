@@ -2,6 +2,9 @@
 from collections import OrderedDict
 import html as html_lib
 import http.server
+import base64
+import hashlib
+import hmac
 import json
 import os
 import re
@@ -55,6 +58,47 @@ _rate_cache_lock = threading.Lock()
 RATE_CACHE_TTL_SECONDS = 21600.0
 RATE_DEFAULT_SPREAD = 0.25
 RATE_FALLBACK = 5.80
+
+DEV_ADMIN_USER = os.environ.get("ADMIN_USER", "admin").strip()
+DEV_ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "tete2026").strip()
+DEV_ADMIN_SECRET = os.environ.get("ADMIN_SESSION_SECRET", DEV_ADMIN_PASSWORD).strip()
+
+
+def _sign_session_token(username: str) -> str:
+    payload = {
+        "sub": username,
+        "iat": int(time.time() * 1000),
+        "exp": int((time.time() + 12 * 3600) * 1000),
+    }
+    raw = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+    b64 = base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+    sig = hmac.new(DEV_ADMIN_SECRET.encode("utf-8"), b64.encode("ascii"), hashlib.sha256).digest()
+    sig_b64 = base64.urlsafe_b64encode(sig).decode("ascii").rstrip("=")
+    return f"{b64}.{sig_b64}"
+
+
+def _verify_session_token(token: str):
+    if not token:
+        return None
+    if hmac.compare_digest(token, DEV_ADMIN_PASSWORD):
+        return {"sub": DEV_ADMIN_USER}
+    parts = token.split(".")
+    if len(parts) != 2:
+        return None
+    b64, sig_b64 = parts
+    expected = hmac.new(DEV_ADMIN_SECRET.encode("utf-8"), b64.encode("ascii"), hashlib.sha256).digest()
+    expected_b64 = base64.urlsafe_b64encode(expected).decode("ascii").rstrip("=")
+    if not hmac.compare_digest(sig_b64, expected_b64):
+        return None
+    try:
+        padded = b64 + "=" * (-len(b64) % 4)
+        payload = json.loads(base64.urlsafe_b64decode(padded).decode("utf-8"))
+        if payload.get("exp", 0) < int(time.time() * 1000):
+            return None
+        return payload
+    except Exception:
+        return None
+
 
 
 def _get_url_lock(url: str) -> threading.Lock:
@@ -318,6 +362,28 @@ class StoreRequestHandler(http.server.SimpleHTTPRequestHandler):
                 self.send_json(502, {"error": "Failed to fetch album gallery"}, send_body=not is_head)
             return
 
+        if parsed.path in ("/admin", "/admin/"):
+            self.path = "/admin.html"
+            if is_head:
+                super().do_HEAD()
+            else:
+                super().do_GET()
+            return
+
+        if parsed.path == "/api/auth":
+            auth_hdr = self.headers.get("Authorization", "")
+            token = auth_hdr[7:].strip() if auth_hdr.startswith("Bearer ") else ""
+            session = _verify_session_token(token)
+            if not session:
+                self.send_json(200, {"authenticated": False, "configured": True}, send_body=not is_head)
+            else:
+                self.send_json(
+                    200,
+                    {"authenticated": True, "configured": True, "user": session.get("sub"), "exp": session.get("exp")},
+                    send_body=not is_head,
+                )
+            return
+
         if parsed.path == "/api/config":
             cfg_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "store-config.json")
             cfg = None
@@ -328,7 +394,7 @@ class StoreRequestHandler(http.server.SimpleHTTPRequestHandler):
                 200,
                 {
                     "cloudEnabled": True,
-                    "passwordProtected": bool(os.environ.get("ADMIN_PASSWORD")),
+                    "passwordProtected": True,
                     "source": "local-dev",
                     "config": cfg,
                 },
@@ -337,6 +403,11 @@ class StoreRequestHandler(http.server.SimpleHTTPRequestHandler):
             return
 
         if parsed.path == "/api/orders":
+            auth_hdr = self.headers.get("Authorization", "")
+            token = auth_hdr[7:].strip() if auth_hdr.startswith("Bearer ") else ""
+            if not _verify_session_token(token):
+                self.send_json(401, {"error": "Sessão expirada ou inválida."}, send_body=not is_head)
+                return
             with _local_orders_lock:
                 orders_copy = list(_local_orders)
             self.send_json(200, {"cloudEnabled": True, "orders": orders_copy}, send_body=not is_head)
@@ -565,13 +636,27 @@ class StoreRequestHandler(http.server.SimpleHTTPRequestHandler):
             self.send_json(400, {"error": "JSON inválido"})
             return
 
+        if parsed.path == "/api/auth":
+            username = str(body.get("username") or "").strip() if isinstance(body, dict) else ""
+            password = str(body.get("password") or "").strip() if isinstance(body, dict) else ""
+            if not username or not password:
+                self.send_json(400, {"error": "Informe usuário e senha."})
+                return
+            user_ok = hmac.compare_digest(username.lower(), DEV_ADMIN_USER.lower())
+            pass_ok = hmac.compare_digest(password, DEV_ADMIN_PASSWORD)
+            if not (user_ok and pass_ok):
+                self.send_json(401, {"error": "Usuário ou senha incorretos."})
+                return
+            token = _sign_session_token(DEV_ADMIN_USER)
+            self.send_json(200, {"ok": True, "token": token, "user": DEV_ADMIN_USER, "expiresInHours": 12})
+            return
+
         if parsed.path == "/api/config":
-            admin_pw = os.environ.get("ADMIN_PASSWORD", "")
-            if admin_pw:
-                auth = self.headers.get("Authorization", "")
-                if auth != f"Bearer {admin_pw}":
-                    self.send_json(401, {"error": "Senha de administrador inválida."})
-                    return
+            auth_hdr = self.headers.get("Authorization", "")
+            token = auth_hdr[7:].strip() if auth_hdr.startswith("Bearer ") else ""
+            if not _verify_session_token(token):
+                self.send_json(401, {"error": "Sessão expirada ou credenciais inválidas."})
+                return
             payload = body.get("config", body) if isinstance(body, dict) else None
             if not isinstance(payload, dict):
                 self.send_json(400, {"error": "Configuração ausente."})

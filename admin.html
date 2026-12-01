@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Painel Administrativo – Loja Tetê</title>
+  <link rel="icon" type="image/svg+xml" href="/logo.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <link rel="stylesheet" href="admin.css">
+</head>
+
+<body>
+  <!-- TELA DE LOGIN -->
+  <main id="login-view" class="login-screen">
+    <div class="login-card">
+      <div class="login-brand">
+        <img src="/logo.svg" alt="Loja Tetê" width="48" height="48">
+        <div>
+          <h1>Loja Tetê</h1>
+          <p>Painel Administrativo</p>
+        </div>
+      </div>
+
+      <div id="login-setup-alert" class="alert-box warning" hidden>
+        <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
+        <div>
+          <strong>Credenciais não configuradas na Vercel</strong>
+          <p>Adicione <code>ADMIN_USER</code> e <code>ADMIN_PASSWORD</code> em <strong>Vercel → Settings → Environment Variables</strong> e faça redeploy.</p>
+        </div>
+      </div>
+
+      <div id="login-error-alert" class="alert-box error" hidden></div>
+
+      <form id="login-form" class="login-form" autocomplete="on">
+        <div class="field">
+          <label for="login-username">Usuário</label>
+          <div class="input-with-icon">
+            <i class="fa-regular fa-user" aria-hidden="true"></i>
+            <input type="text" id="login-username" name="username" autocomplete="username" placeholder="Ex: admin" required>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="login-password">Senha</label>
+          <div class="input-with-icon">
+            <i class="fa-solid fa-lock" aria-hidden="true"></i>
+            <input type="password" id="login-password" name="password" autocomplete="current-password" placeholder="Digite sua senha" required>
+            <button type="button" id="toggle-password-btn" class="icon-toggle-btn" aria-label="Mostrar ou ocultar senha">
+              <i class="fa-regular fa-eye" aria-hidden="true"></i>
+            </button>
+          </div>
+        </div>
+
+        <button type="submit" id="login-submit-btn" class="btn btn-primary btn-block">
+          <i class="fa-solid fa-right-to-bracket" aria-hidden="true"></i> Entrar no Painel
+        </button>
+      </form>
+
+      <div class="login-footer">
+        <a href="/" class="back-store-link"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i> Voltar para a loja</a>
+      </div>
+    </div>
+  </main>
+
+  <!-- DASHBOARD ADMIN -->
+  <div id="dashboard-view" class="admin-shell" hidden>
+    <!-- Sidebar -->
+    <aside class="sidebar" id="admin-sidebar">
+      <div class="sidebar-brand">
+        <img src="/logo.svg" alt="Loja Tetê" width="36" height="36">
+        <div>
+          <strong>Loja Tetê</strong>
+          <span>Admin v5</span>
+        </div>
+        <button type="button" id="close-sidebar-btn" class="mobile-only icon-btn" aria-label="Fechar menu">&times;</button>
+      </div>
+
+      <nav class="sidebar-nav" aria-label="Navegação do Painel">
+        <button type="button" class="nav-item active" data-section="overview"><i class="fa-solid fa-chart-line" aria-hidden="true"></i> Visão Geral</button>
+        <button type="button" class="nav-item" data-section="general"><i class="fa-solid fa-coins" aria-hidden="true"></i> Geral &amp; Dólar</button>
+        <button type="button" class="nav-item" data-section="prices"><i class="fa-solid fa-tags" aria-hidden="true"></i> Preços &amp; Frete</button>
+        <button type="button" class="nav-item" data-section="coupons"><i class="fa-solid fa-ticket" aria-hidden="true"></i> Cupons &amp; Lucro</button>
+        <button type="button" class="nav-item" data-section="catalog"><i class="fa-solid fa-shirt" aria-hidden="true"></i> Vitrine &amp; Catálogo</button>
+        <button type="button" class="nav-item" data-section="orders"><i class="fa-solid fa-receipt" aria-hidden="true"></i> Pedidos</button>
+        <button type="button" class="nav-item" data-section="publish"><i class="fa-solid fa-cloud-arrow-up" aria-hidden="true"></i> Publicar &amp; Sistema</button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="user-pill">
+          <i class="fa-solid fa-user-shield" aria-hidden="true"></i>
+          <span id="logged-user-label">admin</span>
+        </div>
+        <button type="button" id="logout-btn" class="btn btn-ghost-danger btn-block">
+          <i class="fa-solid fa-right-from-bracket" aria-hidden="true"></i> Sair
+        </button>
+      </div>
+    </aside>
+
+    <div class="sidebar-backdrop" id="sidebar-backdrop" hidden></div>
+
+    <!-- Área Principal -->
+    <div class="admin-main">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button type="button" id="open-sidebar-btn" class="mobile-only icon-btn" aria-label="Abrir menu">
+            <i class="fa-solid fa-bars" aria-hidden="true"></i>
+          </button>
+          <div>
+            <h2 id="section-heading">Visão Geral</h2>
+            <span id="cloud-status-badge" class="status-pill">Verificando nuvem...</span>
+          </div>
+        </div>
+
+        <div class="topbar-actions">
+          <a href="/" target="_blank" rel="noopener noreferrer" class="btn btn-secondary">
+            <i class="fa-solid fa-store" aria-hidden="true"></i> <span class="hide-sm">Ver Loja</span>
+          </a>
+          <button type="button" id="topbar-save-local-btn" class="btn btn-secondary" title="Salvar prévia local neste navegador">
+            <i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> <span class="hide-sm">Prévia Local</span>
+          </button>
+          <button type="button" id="topbar-publish-btn" class="btn btn-primary">
+            <i class="fa-solid fa-cloud-arrow-up" aria-hidden="true"></i> <span>Publicar na Nuvem</span>
+          </button>
+        </div>
+      </header>
+
+      <div class="content-area">
+        <!-- 1. VISÃO GERAL -->
+        <section class="panel-section active" id="section-overview">
+          <div class="kpi-grid">
+            <div class="kpi-card">
+              <span class="kpi-label">Cotação Aplicada</span>
+              <strong class="kpi-value" id="kpi-rate">R$ 5,80</strong>
+              <span class="kpi-sub" id="kpi-rate-sub">Dólar automático</span>
+            </div>
+            <div class="kpi-card">
+              <span class="kpi-label">Catálogo Ativo</span>
+              <strong class="kpi-value" id="kpi-products">—</strong>
+              <span class="kpi-sub" id="kpi-products-sub">Carregando...</span>
+            </div>
+            <div class="kpi-card">
+              <span class="kpi-label">Pedidos Registrados</span>
+              <strong class="kpi-value" id="kpi-orders">0</strong>
+              <span class="kpi-sub" id="kpi-pieces">0 peças no total</span>
+            </div>
+            <div class="kpi-card highlight">
+              <span class="kpi-label">Volume Estimado</span>
+              <strong class="kpi-value" id="kpi-revenue">R$ 0,00</strong>
+              <span class="kpi-sub" id="kpi-revenue-usd">$ 0.00 USD</span>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-head">
+                <h3><i class="fa-solid fa-bolt" aria-hidden="true"></i> Atalhos Rápidos</h3>
+              </div>
+              <div class="quick-actions-grid">
+                <button type="button" class="quick-action-btn" data-jump="general"><i class="fa-solid fa-dollar-sign"></i><span>Ajustar Dólar</span></button>
+                <button type="button" class="quick-action-btn" data-jump="prices"><i class="fa-solid fa-tags"></i><span>Editar Preços</span></button>
+                <button type="button" class="quick-action-btn" data-jump="coupons"><i class="fa-solid fa-ticket"></i><span>Criar Cupom</span></button>
+                <button type="button" class="quick-action-btn" data-jump="catalog"><i class="fa-solid fa-star"></i><span>Gerenciar Vitrine</span></button>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <h3><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i> Últimos Pedidos</h3>
+                <button type="button" class="btn-link" data-jump="orders">Ver todos</button>
+              </div>
+              <div id="overview-recent-orders" class="compact-list">
+                <p class="muted">Nenhum pedido registrado ainda.</p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 2. GERAL & DÓLAR -->
+        <section class="panel-section" id="section-general">
+          <div class="card">
+            <div class="card-head">
+              <h3><i class="fa-solid fa-store" aria-hidden="true"></i> Identidade &amp; WhatsApp</h3>
+            </div>
+            <div class="form-grid-2">
+              <div class="field">
+                <label for="cfg-name">Nome da Loja</label>
+                <input type="text" id="cfg-name" value="Loja Tetê">
+              </div>
+              <div class="field">
+                <label for="cfg-phone">WhatsApp da Loja (com DDI + DDD)</label>
+                <input type="text" id="cfg-phone" value="5518997144718" placeholder="5518997144718">
+                <small>Formato internacional: <code>5518997144718</code> (Tetê).</small>
+              </div>
+            </div>
+            <div class="field" style="margin-top: 14px;">
+              <label for="cfg-promo">Faixa de Aviso / Promoção no Topo da Loja (opcional)</label>
+              <input type="text" id="cfg-promo" maxlength="140" placeholder="Ex: 🔥 Frete GRÁTIS em pedidos com 5+ camisas! Envio com rastreio.">
+              <small>Deixe em branco para ocultar a faixa superior.</small>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h3><i class="fa-solid fa-dollar-sign" aria-hidden="true"></i> Cotação do Dólar (USD → BRL)</h3>
+              <button type="button" id="btn-fetch-rate" class="btn btn-secondary btn-sm">
+                <i class="fa-solid fa-rotate" aria-hidden="true"></i> Consultar Dólar Agora
+              </button>
+            </div>
+            <label class="switch-row">
+              <input type="checkbox" id="cfg-auto-rate" checked>
+              <span>Usar cotação automática do dólar (<code>/api/rate</code> — atualiza a cada 6h)</span>
+            </label>
+            <p id="rate-live-status" class="muted" style="margin: 6px 0 14px;">Aguardando consulta...</p>
+            <div class="form-grid-2">
+              <div class="field">
+                <label for="cfg-spread">Margem / Spread sobre o comercial (R$)</label>
+                <input type="number" id="cfg-spread" step="0.01" min="0" max="5" value="0.25">
+                <small>Valor somado ao dólar comercial (ex: 0.25).</small>
+              </div>
+              <div class="field">
+                <label for="cfg-rate">Cotação Manual / Fallback (R$)</label>
+                <input type="number" id="cfg-rate" step="0.01" min="1" value="5.80">
+                <small>Usada quando o dólar automático estiver desligado.</small>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 3. PREÇOS & FRETE -->
+        <section class="panel-section" id="section-prices">
+          <div class="card">
+            <div class="card-head">
+              <h3><i class="fa-solid fa-tags" aria-hidden="true"></i> Preços Base por Tipo (USD)</h3>
+              <span class="muted">Conversão em R$ calculada automaticamente</span>
+            </div>
+            <div class="price-grid" id="prices-grid-inputs"></div>
+          </div>
+
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-head">
+                <h3><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Adicionais &amp; Tamanhos (USD)</h3>
+              </div>
+              <div class="price-grid compact">
+                <div class="field"><label for="cfg-addon-personalization">Nome + Nº ($)</label><input type="number" step="0.50" min="0" id="cfg-addon-personalization"></div>
+                <div class="field"><label for="cfg-addon-patch">Patch Manga ($)</label><input type="number" step="0.50" min="0" id="cfg-addon-patch"></div>
+                <div class="field"><label for="cfg-addon-full_sponsor">Patrocinador ($)</label><input type="number" step="0.50" min="0" id="cfg-addon-full_sponsor"></div>
+                <div class="field"><label for="cfg-surcharge-3XL">Adicional 3XL ($)</label><input type="number" step="0.50" min="0" id="cfg-surcharge-3XL"></div>
+                <div class="field"><label for="cfg-surcharge-4XL">Adicional 4XL ($)</label><input type="number" step="0.50" min="0" id="cfg-surcharge-4XL"></div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <h3><i class="fa-solid fa-truck-fast" aria-hidden="true"></i> Frete Regressivo (USD)</h3>
+              </div>
+              <div class="price-grid compact">
+                <div class="field"><label for="cfg-ship-1">1 peça ($)</label><input type="number" step="0.50" min="0" id="cfg-ship-1"></div>
+                <div class="field"><label for="cfg-ship-2">2 peças ($)</label><input type="number" step="0.50" min="0" id="cfg-ship-2"></div>
+                <div class="field"><label for="cfg-ship-3">3 peças ($)</label><input type="number" step="0.50" min="0" id="cfg-ship-3"></div>
+                <div class="field"><label for="cfg-ship-4">4 peças ($)</label><input type="number" step="0.50" min="0" id="cfg-ship-4"></div>
+                <div class="field"><label for="cfg-ship-free">Grátis a partir de (peças)</label><input type="number" step="1" min="1" id="cfg-ship-free"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 4. CUPONS & SIMULADOR DE LUCRO -->
+        <section class="panel-section" id="section-coupons">
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-head">
+                <h3><i class="fa-solid fa-ticket" aria-hidden="true"></i> Cupons de Desconto</h3>
+              </div>
+              <div id="coupons-table-wrap" class="compact-list"></div>
+
+              <div class="divider"></div>
+              <h4 class="sub-heading">Novo Cupom</h4>
+              <div class="form-grid-2">
+                <div class="field"><label for="new-coupon-code">Código</label><input type="text" id="new-coupon-code" placeholder="Ex: VIP10" maxlength="20"></div>
+                <div class="field">
+                  <label for="new-coupon-type">Tipo</label>
+                  <select id="new-coupon-type">
+                    <option value="percent">% Desconto</option>
+                    <option value="fixed_usd">Valor Fixo (USD)</option>
+                  </select>
+                </div>
+                <div class="field"><label for="new-coupon-value">Valor</label><input type="number" step="0.5" min="1" id="new-coupon-value" value="10"></div>
+                <div class="field"><label for="new-coupon-min">Mínimo de peças</label><input type="number" step="1" min="1" id="new-coupon-min" value="2"></div>
+              </div>
+              <button type="button" id="btn-create-coupon" class="btn btn-primary btn-sm" style="margin-top: 12px;">
+                <i class="fa-solid fa-plus" aria-hidden="true"></i> Adicionar Cupom
+              </button>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <h3><i class="fa-solid fa-calculator" aria-hidden="true"></i> Simulador de Margem &amp; Lucro</h3>
+              </div>
+              <div class="form-grid-2">
+                <div class="field"><label for="sim-cost">Seu Custo por peça (USD)</label><input type="number" id="sim-cost" step="0.50" min="0" value="6.00"></div>
+                <div class="field"><label for="sim-sell">Preço de Venda (USD)</label><input type="number" id="sim-sell" step="0.50" min="1" value="8.00"></div>
+                <div class="field"><label for="sim-qty">Quantidade (peças)</label><input type="number" id="sim-qty" step="1" min="1" value="5"></div>
+                <div class="field"><label for="sim-ship">Frete pago por você (USD)</label><input type="number" id="sim-ship" step="0.50" min="0" value="0.00"></div>
+              </div>
+              <div id="sim-output" class="profit-box"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 5. VITRINE & CATÁLOGO -->
+        <section class="panel-section" id="section-catalog">
+          <div class="card">
+            <div class="card-head">
+              <h3><i class="fa-solid fa-shirt" aria-hidden="true"></i> Gerenciar Destaques &amp; Produtos Ocultos</h3>
+              <span id="catalog-counters" class="muted">0 destaques • 0 ocultos</span>
+            </div>
+            <div class="catalog-toolbar">
+              <input type="text" id="catalog-search-input" placeholder="Buscar no catálogo (ex: Real Madrid, Flamengo, Brasil)...">
+              <select id="catalog-filter-select">
+                <option value="all">Todos os produtos</option>
+                <option value="featured">Somente Destaques ⭐</option>
+                <option value="hidden">Somente Ocultos 👁️</option>
+              </select>
+            </div>
+            <div id="catalog-list" class="catalog-admin-list"></div>
+          </div>
+        </section>
+
+        <!-- 6. PEDIDOS -->
+        <section class="panel-section" id="section-orders">
+          <div class="card">
+            <div class="card-head">
+              <h3><i class="fa-solid fa-receipt" aria-hidden="true"></i> Histórico de Pedidos</h3>
+              <div class="btn-row">
+                <button type="button" id="btn-reload-orders" class="btn btn-secondary btn-sm"><i class="fa-solid fa-rotate" aria-hidden="true"></i> Atualizar</button>
+                <button type="button" id="btn-export-csv" class="btn btn-primary btn-sm"><i class="fa-solid fa-file-csv" aria-hidden="true"></i> Exportar CSV</button>
+              </div>
+            </div>
+            <div class="catalog-toolbar">
+              <input type="text" id="orders-search-input" placeholder="Filtrar por código (#LT-...) ou nome do cliente...">
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Código</th>
+                    <th>Data</th>
+                    <th>Cliente</th>
+                    <th>Peças</th>
+                    <th>Cupom</th>
+                    <th>Total (BRL)</th>
+                    <th>Total (USD)</th>
+                  </tr>
+                </thead>
+                <tbody id="orders-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- 7. PUBLICAR & SISTEMA -->
+        <section class="panel-section" id="section-publish">
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-head">
+                <h3><i class="fa-solid fa-cloud-arrow-up" aria-hidden="true"></i> Publicação das Alterações</h3>
+              </div>
+              <p class="muted" style="margin-bottom: 14px;">
+                Use <strong>Publicar na Nuvem</strong> para atualizar imediatamente para todos os clientes (requer Upstash Redis configurado na Vercel), ou baixe o arquivo <code>store-config.json</code> para versionar no GitHub.
+              </p>
+              <div class="stack-actions">
+                <button type="button" id="btn-publish-cloud-main" class="btn btn-primary btn-block">
+                  <i class="fa-solid fa-cloud-arrow-up" aria-hidden="true"></i> Publicar na Nuvem Agora
+                </button>
+                <button type="button" id="btn-download-json" class="btn btn-secondary btn-block">
+                  <i class="fa-solid fa-download" aria-hidden="true"></i> Baixar store-config.json
+                </button>
+                <button type="button" id="btn-save-preview" class="btn btn-secondary btn-block">
+                  <i class="fa-solid fa-eye" aria-hidden="true"></i> Salvar Prévia Local (só neste navegador)
+                </button>
+                <button type="button" id="btn-restore-server" class="btn btn-ghost-danger btn-block">
+                  <i class="fa-solid fa-rotate-left" aria-hidden="true"></i> Descartar Prévia e Restaurar Servidor
+                </button>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <h3><i class="fa-solid fa-key" aria-hidden="true"></i> Variáveis de Ambiente na Vercel</h3>
+              </div>
+              <ul class="env-list">
+                <li><code>ADMIN_USER</code> — Usuário de login do painel (padrão: <code>admin</code>).</li>
+                <li><code>ADMIN_PASSWORD</code> — Senha forte para entrar em <code>/admin</code> e salvar na nuvem.</li>
+                <li><code>ADMIN_SESSION_SECRET</code> — <em>(Opcional)</em> Chave aleatória para assinar tokens de sessão.</li>
+                <li><code>UPSTASH_REDIS_REST_URL</code> e <code>UPSTASH_REDIS_REST_TOKEN</code> — Banco gratuito para publicar sem <code>git push</code> e guardar pedidos.</li>
+                <li><code>ORDERS_WEBHOOK_URL</code> — <em>(Opcional)</em> Webhook para enviar pedidos ao Google Sheets.</li>
+              </ul>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <div id="admin-toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="admin.js"></script>
+</body>
+
+</html>

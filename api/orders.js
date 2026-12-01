@@ -1,3 +1,5 @@
+import { requireAdminAuth } from './_auth.js';
+
 const REDIS_ORDERS_KEY = 'loja_tete:orders';
 const MAX_ORDERS = 200;
 
@@ -19,14 +21,6 @@ async function redisCommand(commandArray) {
   });
   if (!res.ok) throw new Error(`Upstash ${res.status}`);
   return res.json();
-}
-
-function getBearerToken(req) {
-  const auth = req.headers?.authorization || req.headers?.Authorization || '';
-  if (typeof auth === 'string' && auth.startsWith('Bearer ')) {
-    return auth.slice(7).trim();
-  }
-  return '';
 }
 
 export default async function handler(req, res) {
@@ -80,7 +74,6 @@ export default async function handler(req, res) {
       }
     }
 
-    // Optional Google Sheets / Zapier / Make webhook
     const webhookUrl = process.env.ORDERS_WEBHOOK_URL;
     if (webhookUrl && webhookUrl.startsWith('https://')) {
       try {
@@ -99,13 +92,9 @@ export default async function handler(req, res) {
   }
 
   if (req.method === 'GET') {
-    const adminPassword = process.env.ADMIN_PASSWORD;
-    if (!adminPassword) {
-      return res.status(200).json({ cloudEnabled: false, orders: [] });
-    }
-    const token = getBearerToken(req);
-    if (!token || token !== adminPassword) {
-      return res.status(401).json({ error: 'Senha de administrador inválida.' });
+    const auth = requireAdminAuth(req);
+    if (!auth.ok) {
+      return res.status(auth.status).json({ error: auth.error });
     }
     if (!hasUpstash()) {
       return res.status(200).json({ cloudEnabled: false, orders: [] });

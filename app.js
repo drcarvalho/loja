@@ -2581,13 +2581,7 @@ function setupEventListeners() {
       secretTimer = setTimeout(() => { secretClicks = 0; }, 2000);
       if (secretClicks >= 5) {
         secretClicks = 0;
-        sessionStorage.setItem('loja_admin_mode', '1');
-        isAdminMode = true;
-        applyAdminVisibility();
-        populateAdminForm();
-        applyFilters();
-        openModal(modalSettings, footerAdminTrigger);
-        showToast('Modo Admin ativado!');
+        window.location.href = '/admin';
       }
     });
   }

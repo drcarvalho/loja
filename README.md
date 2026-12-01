@@ -1,45 +1,41 @@
-# 🛍️ Loja Tetê – E-commerce Profissional (v4)
+# 🛍️ Loja Tetê – E-commerce Profissional + Painel Admin (`/admin`)
 
-Loja completa de camisas esportivas (1.888+ modelos) otimizada para o plano gratuito da Vercel, com WhatsApp oficial do Tetê (`(18) 99714-4718`), galeria completa de fotos no próprio site, sistema de cupons, vitrine de destaques, PWA instalável, SEO, modais institucionais e Painel Admin com publicação na nuvem em 1 clique.
-
----
-
-## ✨ Recursos da v4
-
-1. **Conversão & UX:**
-   - **Galeria do Álbum na Loja (`/api/yupoo-album`):** abre todas as fotos do produto em carrossel com miniaturas e setas sem tirar o cliente do site.
-   - **Cupons de Desconto:** campo de cupom no carrinho (`TETE5`, `PRIMEIRA10` ou personalizados no Admin).
-   - **Vitrine de Destaques 2026/27:** carrossel horizontal no topo com modelos selecionados.
-   - **Busca Inteligente:** autocomplete ao digitar + termos populares em 1 clique.
-   - **Prova Social + FAQ + Atendimento Rápido:** avaliações verificadas, 5 perguntas frequentes e botão flutuante do WhatsApp.
-2. **Gestão & Painel Admin (`/?admin=1` ou 5 cliques no logo do rodapé):**
-   - **Publicação na Nuvem em 1 clique (`/api/config`):** salve dólar, preços, cupons, promo banner e vitrine direto pelo celular sem `git push` (via Upstash Redis Free + `ADMIN_PASSWORD`).
-   - **Registro Automático de Pedidos (`/api/orders`):** salva todos os pedidos `#LT-XXXX` com histórico no Admin, exportação em CSV e webhook opcional para Google Sheets (`ORDERS_WEBHOOK_URL`).
-   - **Simulador de Margem/Lucro:** calcula lucro por peça e por pedido em R$ automaticamente.
-   - **Controle de Vitrine nos Cards:** no Modo Admin, clique em ⭐ (Destacar) ou 👁️ (Ocultar) direto em qualquer produto.
-3. **Performance, PWA, Marca & SEO:**
-   - **Logo própria em SVG (`logo.svg`)**, ícones PWA (`icon-192.png`, `icon-512.png`), `manifest.json` e Service Worker (`sw.js`).
-   - **Skeleton Loading** + `fetchpriority="high"` nas primeiras imagens.
-   - **SEO:** `robots.txt`, `sitemap.xml`, `og-image.png` e JSON-LD `Store`.
-   - **Institucional:** Rastreio de Pedidos (Correios/17Track), Política de Trocas e Privacidade (LGPD).
+Loja completa de camisas esportivas (1.888+ modelos) otimizada para o plano gratuito da Vercel, com WhatsApp oficial do Tetê (`(18) 99714-4718`), **Painel Administrativo dedicado com Usuário e Senha (`/admin`)**, galeria de fotos do álbum, cupons de desconto, vitrine de destaques, PWA instalável e registro automático de pedidos.
 
 ---
 
-## ☁️ Variáveis de Ambiente Opcionais na Vercel (100% Gratuitas)
+## 🔐 Painel Administrativo (`/admin`) com Usuário e Senha
 
-| Variável | Para que serve |
-| :--- | :--- |
-| `ADMIN_PASSWORD` | Senha exigida para publicar alterações na nuvem e ler pedidos no Admin |
-| `UPSTASH_REDIS_REST_URL` | URL REST do banco Upstash Redis (Free Tier) para salvar config e pedidos |
-| `UPSTASH_REDIS_REST_TOKEN` | Token REST do Upstash Redis |
-| `ORDERS_WEBHOOK_URL` | (Opcional) URL de webhook (Google Apps Script / Make) para gravar pedidos no Google Sheets |
-| `FIXED_RATE` / `RATE_SPREAD` | (Opcional) Fixar dólar ou ajustar margem no `/api/rate` |
+Acesse `https://sua-loja.vercel.app/admin` (ou clique **5 vezes rápidas** no logo da loja no rodapé).
+
+### Configurar seu Usuário e Senha na Vercel (Obrigatório para Produção)
+No painel da Vercel (**Settings → Environment Variables**), adicione:
+
+| Variável | Exemplo | Obrigatória? |
+| :--- | :--- | :--- |
+| `ADMIN_USER` | `tete` (padrão: `admin`) | Recomendada |
+| `ADMIN_PASSWORD` | `SuaSenhaForte#2026` | **Sim** (ativa o login em `/admin`) |
+| `ADMIN_SESSION_SECRET` | string aleatória longa | Opcional |
+| `UPSTASH_REDIS_REST_URL` | URL do Upstash Redis (Free) | Opcional (publicar sem `git push` + salvar pedidos) |
+| `UPSTASH_REDIS_REST_TOKEN` | Token do Upstash Redis | Opcional |
+| `ORDERS_WEBHOOK_URL` | Webhook Google Sheets / Make | Opcional |
+
+> **Ambiente local (`npm start`):** se `ADMIN_USER`/`ADMIN_PASSWORD` não estiverem definidos no terminal, o servidor local usa `admin` / `tete2026` apenas para testes locais.
+
+### O que tem no Painel (`/admin`)
+- **Visão Geral:** KPIs (cotação aplicada, produtos ativos, pedidos registrados, volume estimado em R$/USD) + últimos pedidos.
+- **Geral & Dólar:** nome da loja, WhatsApp, faixa de promoção no topo, dólar automático (`/api/rate`), spread/margem em R$, cotação manual e botão *Consultar Dólar Agora*.
+- **Preços & Frete:** todos os 13 tipos em USD com prévia automática em R$ ao lado, adicionais (`Nome+Nº`, `Patch`, `Patrocinador`), tamanhos especiais (`3XL`/`4XL`) e frete regressivo.
+- **Cupons & Lucro:** gestão de cupons (`TETE5`, `PRIMEIRA10`, etc.) + Simulador de Margem/Lucro em R$.
+- **Vitrine & Catálogo:** busca nas 1.888 camisas para ⭐ Destacar ou 👁️ Ocultar direto pelo painel.
+- **Pedidos:** tabela filtrável com histórico de `#LT-XXXX` e exportação **CSV**.
+- **Publicar & Sistema:** Publicar na Nuvem em 1 clique, Baixar `store-config.json` ou Salvar Prévia Local.
 
 ---
 
 ## 🚀 Rodar Localmente & Deploy
 
 ```bash
-npm start   # http://localhost:8080 e http://localhost:8080/?admin=1
+npm start   # Loja: http://localhost:8080 | Painel: http://localhost:8080/admin
 npm test    # Playwright E2E
 ```

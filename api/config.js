@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { getAdminCredentials, requireAdminAuth } from './_auth.js';
 
 const REDIS_KEY = 'loja_tete:store_config';
 
@@ -33,14 +34,6 @@ async function readStaticConfig() {
   }
 }
 
-function getBearerToken(req) {
-  const auth = req.headers?.authorization || req.headers?.Authorization || '';
-  if (typeof auth === 'string' && auth.startsWith('Bearer ')) {
-    return auth.slice(7).trim();
-  }
-  return '';
-}
-
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
@@ -52,6 +45,7 @@ export default async function handler(req, res) {
 
   if (req.method === 'GET') {
     const cloudEnabled = hasUpstash();
+    const creds = getAdminCredentials();
     let config = null;
     let source = 'static';
 
@@ -75,28 +69,21 @@ export default async function handler(req, res) {
     res.setHeader('Cache-Control', 'public, max-age=30, s-maxage=60, stale-while-revalidate=300');
     return res.status(200).json({
       cloudEnabled,
-      passwordProtected: Boolean(process.env.ADMIN_PASSWORD),
+      passwordProtected: creds.configured,
       source,
       config
     });
   }
 
   if (req.method === 'POST') {
-    const adminPassword = process.env.ADMIN_PASSWORD;
-    if (!adminPassword) {
-      return res.status(503).json({
-        error: 'Defina a variável ADMIN_PASSWORD na Vercel para habilitar publicação na nuvem.'
-      });
-    }
-
-    const token = getBearerToken(req);
-    if (!token || token !== adminPassword) {
-      return res.status(401).json({ error: 'Senha de administrador inválida.' });
+    const auth = requireAdminAuth(req);
+    if (!auth.ok) {
+      return res.status(auth.status).json({ error: auth.error });
     }
 
     if (!hasUpstash()) {
       return res.status(503).json({
-        error: 'Configure UPSTASH_REDIS_REST_URL e UPSTASH_REDIS_REST_TOKEN na Vercel (plano gratuito) para salvar na nuvem.'
+        error: 'Configure UPSTASH_REDIS_REST_URL e UPSTASH_REDIS_REST_TOKEN na Vercel (plano gratuito) para salvar na nuvem, ou use o botão Baixar store-config.json.'
       });
     }
 
