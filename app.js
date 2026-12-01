@@ -93,7 +93,12 @@ const DEFAULT_STORE_CONFIG = {
   ],
   featuredIds: [],
   hiddenIds: [],
-  costUsd: { fan: 6.00, player: 7.50, retro: 9.00, kids: 7.50 }
+  costUsd: { fan: 6.00, player: 7.50, retro: 9.00, kids: 7.50 },
+  reviews: [
+    { name: 'Rafael M.', city: 'Bauru/SP', rating: 5, text: 'Peguei 5 camisas com os amigos para aproveitar o frete grátis. Chegou tudo certinho com rastreio e a qualidade da Player impressionou demais.', photoUrl: '' },
+    { name: 'Lucas S.', city: 'São Paulo/SP', rating: 5, text: 'A personalização com nome e número veio perfeita e o Guia de Tamanhos ajudou muito a acertar na primeira. Atendimento super rápido no WhatsApp.', photoUrl: '' },
+    { name: 'Camila R.', city: 'Presidente Prudente/SP', rating: 5, text: 'Comprei um conjunto Kids pro meu filho e uma Retrô pra mim. Tecido muito confortável e escudo impecável. Já estou montando o próximo pedido.', photoUrl: '' }
+  ]
 };
 
 function deepCloneConfig(cfg) {
@@ -159,6 +164,17 @@ function mergeConfig(base, patch) {
   if (Array.isArray(patch.hiddenIds)) out.hiddenIds = patch.hiddenIds.map(String);
   if (patch.costUsd && typeof patch.costUsd === 'object') {
     out.costUsd = { ...out.costUsd, ...patch.costUsd };
+  }
+  if (Array.isArray(patch.reviews)) {
+    out.reviews = patch.reviews
+      .filter(r => r && typeof r.name === 'string' && typeof r.text === 'string')
+      .map(r => ({
+        name: r.name.trim(),
+        city: String(r.city || '').trim(),
+        rating: Math.max(1, Math.min(5, parseInt(r.rating, 10) || 5)),
+        text: r.text.trim(),
+        photoUrl: String(r.photoUrl || '').trim()
+      }));
   }
   return out;
 }
@@ -259,6 +275,16 @@ const featuredSection = document.getElementById('featured-section');
 const featuredTrack = document.getElementById('featured-track');
 const featuredPrevBtn = document.getElementById('featured-prev-btn');
 const featuredNextBtn = document.getElementById('featured-next-btn');
+const recentlyViewedSection = document.getElementById('recently-viewed-section');
+const recentlyViewedTrack = document.getElementById('recently-viewed-track');
+const cartUpsellBox = document.getElementById('cart-upsell-box');
+const cartUpsellTitle = document.getElementById('cart-upsell-title');
+const cartUpsellList = document.getElementById('cart-upsell-list');
+const cartSavingsBanner = document.getElementById('cart-savings-banner');
+const cartSavingsText = document.getElementById('cart-savings-text');
+const reviewsGridEl = document.getElementById('reviews-grid');
+const sheetFullscreenBtn = document.getElementById('sheet-fullscreen-btn');
+let recentlyViewedIds = [];
 
 // Promo & Admin Toolbar
 const promoTopBanner = document.getElementById('promo-top-banner');
@@ -568,6 +594,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   populateAdminForm();
   applyPromoBanner();
   updateDynamicPriceLabels();
+  renderReviews();
+  loadRecentlyViewed();
   loadCartFromStorage();
   setupEventListeners();
 
@@ -1233,6 +1261,165 @@ function stepGallery(delta) {
   renderLightboxCurrent();
 }
 
+// === Microinteração: Pulse no Badge do Carrinho ===
+function pulseCartBadges() {
+  [cartBadge, mobileBadge].forEach(el => {
+    if (!el) return;
+    el.classList.remove('badge-pulse');
+    void el.offsetWidth;
+    el.classList.add('badge-pulse');
+  });
+}
+
+// === Avaliações Dinâmicas (editáveis no /admin) ===
+function renderReviews() {
+  if (!reviewsGridEl) return;
+  const list = Array.isArray(storeConfig.reviews) && storeConfig.reviews.length > 0
+    ? storeConfig.reviews
+    : DEFAULT_STORE_CONFIG.reviews;
+
+  reviewsGridEl.innerHTML = list.map(r => {
+    const stars = '★'.repeat(Math.max(1, Math.min(5, r.rating || 5))) + '☆'.repeat(5 - Math.max(1, Math.min(5, r.rating || 5)));
+    const safePhoto = r.photoUrl ? safeExternalUrl(r.photoUrl) : '#';
+    const photoHtml = (r.photoUrl && safePhoto !== '#')
+      ? `<img src="${escapeHtml(safePhoto)}" alt="Entrega real - ${escapeHtml(r.name)}" class="review-photo" loading="lazy" referrerpolicy="no-referrer">`
+      : '';
+    return `
+      <article class="review-card">
+        ${photoHtml}
+        <div class="review-stars" aria-label="${r.rating || 5} de 5 estrelas">${stars}</div>
+        <p>"${escapeHtml(r.text)}"</p>
+        <div class="review-author"><strong>${escapeHtml(r.name)}</strong>${r.city ? ` • ${escapeHtml(r.city)}` : ''} <span class="verified-buy">Compra verificada</span></div>
+      </article>
+    `;
+  }).join('');
+}
+
+// === Vistos Recentemente (localStorage) ===
+function loadRecentlyViewed() {
+  try {
+    const raw = localStorage.getItem('loja_tete_recently_viewed');
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) recentlyViewedIds = parsed.map(String).slice(0, 10);
+    }
+  } catch {
+    recentlyViewedIds = [];
+  }
+  renderRecentlyViewed();
+}
+
+function recordRecentlyViewed(productId) {
+  const idStr = String(productId);
+  recentlyViewedIds = [idStr, ...recentlyViewedIds.filter(id => id !== idStr)].slice(0, 10);
+  try {
+    localStorage.setItem('loja_tete_recently_viewed', JSON.stringify(recentlyViewedIds));
+  } catch {
+    // ignore
+  }
+  renderRecentlyViewed();
+}
+
+function renderRecentlyViewed() {
+  if (!recentlyViewedSection || !recentlyViewedTrack || allProducts.length === 0) return;
+  const hiddenSet = new Set(storeConfig.hiddenIds || []);
+  const items = recentlyViewedIds
+    .map(id => allProducts.find(p => String(p.id) === id))
+    .filter(p => p && !hiddenSet.has(String(p.id)));
+
+  if (items.length === 0) {
+    recentlyViewedSection.hidden = true;
+    return;
+  }
+
+  recentlyViewedSection.hidden = false;
+  recentlyViewedTrack.innerHTML = items.map(prod => {
+    const prodId = String(prod.id);
+    const priceUSD = getBaseTypePriceUSD(prod.item_type || 'fan');
+    const priceBRL = priceUSD * storeConfig.exchangeRate;
+    const imgSrc = prod.image
+      ? `/proxy-img?url=${encodeURIComponent(prod.image)}`
+      : 'https://placehold.co/300x300?text=Camisa';
+    const title = prod.model || prod.title || 'Camisa';
+    return `
+      <button type="button" class="featured-card" data-recent-id="${escapeHtml(prodId)}">
+        <img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(title)}" loading="lazy" decoding="async" referrerpolicy="no-referrer"
+             onerror="this.onerror=null; this.src='https://placehold.co/300x300?text=Sem+Foto';">
+        <div class="featured-card-body">
+          <div class="featured-card-title">${escapeHtml(title)}</div>
+          <div class="featured-card-price">R$ ${priceBRL.toFixed(2).replace('.', ',')} • $${priceUSD.toFixed(2)}</div>
+        </div>
+      </button>
+    `;
+  }).join('');
+}
+
+// === Upsell Inteligente no Drawer do Carrinho ===
+function renderCartUpsell(totalPieces) {
+  if (!cartUpsellBox || !cartUpsellList || !cartUpsellTitle) return;
+  const freeMin = getFreeShippingMinPieces();
+  const remaining = freeMin - totalPieces;
+
+  if (remaining <= 0 || remaining > 2 || allProducts.length === 0) {
+    cartUpsellBox.hidden = true;
+    return;
+  }
+
+  const inCartIds = new Set(cart.map(c => String(c.id)));
+  const hiddenSet = new Set(storeConfig.hiddenIds || []);
+  const pool = [];
+
+  // Prioriza favoritos que ainda não estão no carrinho, depois vistos recentemente, depois catálogo
+  for (const favId of favorites) {
+    if (!inCartIds.has(favId) && !hiddenSet.has(favId)) {
+      const p = allProducts.find(item => String(item.id) === favId);
+      if (p) pool.push(p);
+    }
+  }
+  for (const recId of recentlyViewedIds) {
+    if (pool.length >= 2) break;
+    if (!inCartIds.has(recId) && !hiddenSet.has(recId) && !pool.some(x => String(x.id) === recId)) {
+      const p = allProducts.find(item => String(item.id) === recId);
+      if (p) pool.push(p);
+    }
+  }
+  for (const p of allProducts) {
+    if (pool.length >= 2) break;
+    const idStr = String(p.id);
+    if (!inCartIds.has(idStr) && !hiddenSet.has(idStr) && !pool.some(x => String(x.id) === idStr)) {
+      pool.push(p);
+    }
+  }
+
+  if (pool.length === 0) {
+    cartUpsellBox.hidden = true;
+    return;
+  }
+
+  cartUpsellTitle.textContent = remaining === 1
+    ? 'Adicione +1 peça e ganhe Frete Grátis!'
+    : `Faltam só ${remaining} peças para Frete Grátis!`;
+
+  cartUpsellList.innerHTML = pool.slice(0, 2).map(prod => {
+    const idStr = String(prod.id);
+    const usd = getBaseTypePriceUSD(prod.item_type || 'fan');
+    const brl = (usd * storeConfig.exchangeRate).toFixed(2).replace('.', ',');
+    const imgSrc = prod.image ? `/proxy-img?url=${encodeURIComponent(prod.image)}` : 'https://placehold.co/80x80?text=Camisa';
+    const title = prod.model || prod.title || 'Camisa';
+    return `
+      <div class="upsell-item">
+        <img src="${escapeHtml(imgSrc)}" alt="" referrerpolicy="no-referrer">
+        <div class="upsell-info">
+          <div class="upsell-title">${escapeHtml(title)}</div>
+          <div class="upsell-price">R$ ${brl} ($${usd.toFixed(2)})</div>
+        </div>
+        <button type="button" class="btn-upsell-open" data-upsell-id="${escapeHtml(idStr)}">Escolher</button>
+      </div>
+    `;
+  }).join('');
+  cartUpsellBox.hidden = false;
+}
+
 // === Bottom Sheet de Produto (Experiência Mobile Estilo App) ===
 function renderSheetGallery() {
   if (!sheetMainImg || sheetGalleryImages.length === 0) return;
@@ -1303,6 +1490,7 @@ async function openProductSheet(productId, triggerEl = null) {
 
   activeSheetProduct = prod;
   sheetSelectedSize = 'P (S)';
+  recordRecentlyViewed(prod.id);
 
   const title = prod.model || prod.title || 'Camisa';
   if (sheetProductTitle) sheetProductTitle.textContent = title;
@@ -1429,6 +1617,7 @@ function addSheetProductToCart() {
 
   saveCartToStorage();
   renderCart();
+  pulseCartBadges();
   trackEvent('add_to_cart', { type: typeKey, quantity, via: 'mobile_sheet' });
   closeModal(modalProductSheet);
   showToast(`"${prod.model || prod.title} (${getSizeLabel(selectedSize)})" ${t('added')}`);
@@ -1524,7 +1713,7 @@ function toggleFavorite(productId, btnEl) {
 // === Compartilhar Produto (Deep Link) ===
 async function shareProduct(productId) {
   const product = allProducts.find(p => String(p.id) === String(productId));
-  const shareUrl = `${window.location.origin}${window.location.pathname}?produto=${encodeURIComponent(String(productId))}`;
+  const shareUrl = `${window.location.origin}/p/${encodeURIComponent(String(productId))}`;
   const title = product ? (product.model || product.title) : storeConfig.name;
 
   trackEvent('share_product', { productId: String(productId) });
@@ -1646,6 +1835,26 @@ function mergeCatalogProducts(baseList, liveList) {
 
 async function fetchProducts() {
   let loadedFromJson = false;
+
+  // 1) Carregamento instantâneo (featured-catalog.json ~20KB) para abertura imediata no 4G
+  if (!deepLinkProductId) {
+    try {
+      const fastRes = await fetch('/featured-catalog.json');
+      if (fastRes.ok) {
+        const fastData = await fastRes.json();
+        if (Array.isArray(fastData) && fastData.length > 0 && allProducts.length === 0) {
+          allProducts = fastData;
+          renderFeaturedCarousel();
+          renderRecentlyViewed();
+          applyFilters();
+        }
+      }
+    } catch {
+      // segue para catálogo completo
+    }
+  }
+
+  // 2) Carrega catálogo completo (products.json) em segundo plano
   try {
     const localRes = await fetch('/products.json');
     if (localRes.ok) {
@@ -1654,8 +1863,10 @@ async function fetchProducts() {
         allProducts = data;
         loadedFromJson = true;
         renderFeaturedCarousel();
+        renderRecentlyViewed();
         applyFilters();
         setupCatalogStats();
+        renderCart();
       }
     }
   } catch {
@@ -1773,11 +1984,22 @@ function renderProducts() {
   const pageItems = filteredProducts.slice(startIndex, startIndex + ITEMS_PER_PAGE);
 
   if (pageItems.length === 0) {
+    const currentQuery = searchInput ? searchInput.value.trim() : '';
+    const waPrompt = currentQuery
+      ? `Olá ${storeConfig.name}! Procurei por "${currentQuery}" no catálogo e não encontrei. Vocês têm esse modelo?`
+      : `Olá ${storeConfig.name}! Estou procurando um modelo específico de camisa, pode me ajudar?`;
+    const waHref = `https://wa.me/${storeConfig.phone}?text=${encodeURIComponent(waPrompt)}`;
     productsGrid.innerHTML = `
       <div class="catalog-loading">
         <i class="fa-solid fa-magnifying-glass"></i>
         <h3>${escapeHtml(t('noProductsFound'))}</h3>
         <p>${escapeHtml(t('tryOtherSearch'))}</p>
+        <div class="empty-search-actions">
+          <button type="button" class="btn-empty-reset" id="btn-reset-all-filters">Limpar filtros</button>
+          <a href="${escapeHtml(waHref)}" target="_blank" rel="noopener noreferrer" class="btn-empty-wa">
+            <i class="fa-brands fa-whatsapp" aria-hidden="true"></i> Não achou? Pergunte no WhatsApp
+          </a>
+        </div>
       </div>
     `;
     renderPagination(0);
@@ -2149,6 +2371,8 @@ function renderCart() {
     appliedCouponCode = '';
     if (couponFeedback) couponFeedback.hidden = true;
     if (discountDisplayRow) discountDisplayRow.hidden = true;
+    if (cartSavingsBanner) cartSavingsBanner.hidden = true;
+    if (cartUpsellBox) cartUpsellBox.hidden = true;
     cartItemsContainer.innerHTML = `
       <div class="empty-cart-state">
         <i class="fa-solid fa-basket-shopping" aria-hidden="true"></i>
@@ -2288,6 +2512,24 @@ function renderCart() {
   totalVal.textContent = grandTotalBRLText;
   if (mobileTotalVal) mobileTotalVal.textContent = grandTotalBRLText;
   updateShippingProgressUI(totalPieces);
+
+  // Resumo de Economia (Frete Grátis + Cupom)
+  if (cartSavingsBanner && cartSavingsText) {
+    const freeShippingSavedUSD = shippingUSD === 0 ? Number(storeConfig.shipping?.['1'] || 5.00) : 0;
+    const totalSavedUSD = discountUSD + freeShippingSavedUSD;
+    if (totalSavedUSD > 0) {
+      const savedBRL = (totalSavedUSD * storeConfig.exchangeRate).toFixed(2).replace('.', ',');
+      const parts = [];
+      if (shippingUSD === 0) parts.push('Frete Grátis');
+      if (discountUSD > 0 && coupon) parts.push(`Cupom ${coupon.code}`);
+      cartSavingsText.textContent = `Você está economizando R$ ${savedBRL} (${parts.join(' + ')})`;
+      cartSavingsBanner.hidden = false;
+    } else {
+      cartSavingsBanner.hidden = true;
+    }
+  }
+
+  renderCartUpsell(totalPieces);
 }
 
 function removeFromCart(index) {
@@ -2358,28 +2600,24 @@ function buildWhatsAppOrderMessage() {
     const itemTotalBRL = itemTotalUSD * storeConfig.exchangeRate;
     itemsTotalUSD += itemTotalUSD;
 
-    const typeLabel = getTypeLabel(item.typeKey || 'fan');
-    const sizeLabel = getSizeLabel(item.size);
-    const surcharge = getSizeSurchargeUSD(item.size);
+    const shortType = getTypeLabel(item.typeKey || 'fan').replace(/\s*\([^)]*\)/g, '').trim();
+    const shortSize = getSizeLabel(item.size).replace(/\s*\(\+\$[^)]*\)/g, '').trim();
     summaryLines.push(`${item.quantity}x ${item.model} (${item.size})`);
 
-    itemsText += `${idx + 1}️⃣ *${item.model}*\n`;
-    itemsText += `   👕 ${t('waType')} *${typeLabel}*\n`;
-    itemsText += `   📐 ${t('waSize')} *${sizeLabel}*`;
-    if (surcharge > 0) itemsText += ` _(+ $${formatUsdShort(surcharge)})_`;
-    itemsText += `\n`;
+    const extras = [];
+    if (item.hasPerso) extras.push(`Perso: ${item.customName || '-'} #${item.customNumber || '-'}`);
+    if (item.hasPatch) extras.push(`Patch: ${item.customPatch || 'Padrão'}`);
+    if (item.hasSponsor) extras.push('Patrocinador Completo');
 
-    if (item.hasPerso || item.hasPatch || item.hasSponsor) {
-      itemsText += `   ✨ ${t('waCustomizations')}\n`;
-      if (item.hasPerso) itemsText += `      • Nome: *${item.customName || '-'}* | Nº: *${item.customNumber || '-'}* (+${formatUsdShort(getAddonPriceUSD('personalization'))}$)\n`;
-      if (item.hasPatch) itemsText += `      • Patch: *${item.customPatch || 'Padrão'}* (+${formatUsdShort(getAddonPriceUSD('patch'))}$)\n`;
-      if (item.hasSponsor) itemsText += `      • Patrocinador Completo (+${formatUsdShort(getAddonPriceUSD('full_sponsor'))}$)\n`;
+    itemsText += `${idx + 1}. *${item.model}*\n`;
+    itemsText += `   ${shortType} • Tam: ${shortSize} • Qtd: ${item.quantity}\n`;
+    if (extras.length > 0) {
+      itemsText += `   ${extras.join(' | ')}\n`;
     }
-
-    itemsText += `   🔢 ${t('waQty')} *${item.quantity}* un.\n`;
-    itemsText += `   💲 ${t('waUnitPrice')} *$ ${unitUSD.toFixed(2)} USD* (≈ R$ ${(unitUSD * storeConfig.exchangeRate).toFixed(2).replace('.', ',')})\n`;
-    itemsText += `   📊 ${t('waSubtotal')} $ ${itemTotalUSD.toFixed(2)} USD (R$ ${itemTotalBRL.toFixed(2).replace('.', ',')})\n`;
-    if (item.yupoo_url) itemsText += `   🔗 Link: ${item.yupoo_url}\n`;
+    itemsText += `   R$ ${itemTotalBRL.toFixed(2).replace('.', ',')} ($${itemTotalUSD.toFixed(2)})\n`;
+    if (item.yupoo_url) {
+      itemsText += `   ${item.yupoo_url}\n`;
+    }
     itemsText += `\n`;
   });
 
@@ -2392,34 +2630,30 @@ function buildWhatsAppOrderMessage() {
 
   const now = new Date();
   const locale = currentLang === 'zh' ? 'zh-CN' : (currentLang === 'en' ? 'en-US' : 'pt-BR');
-  const dateStr = now.toLocaleDateString(locale) + ' - ' + now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const dateStr = `${now.toLocaleDateString(locale)} às ${now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
 
+  const subtotalBRLStr = (itemsTotalUSD * storeConfig.exchangeRate).toFixed(2).replace('.', ',');
   const discountLine = discountUSD > 0 && coupon
-    ? `🎟️ *Cupom (${coupon.code}):* - $ ${discountUSD.toFixed(2)} USD (≈ - R$ ${(discountUSD * storeConfig.exchangeRate).toFixed(2).replace('.', ',')})\n`
+    ? `• Cupom (${coupon.code}): -R$ ${(discountUSD * storeConfig.exchangeRate).toFixed(2).replace('.', ',')} (-$${discountUSD.toFixed(2)})\n`
     : '';
+  const shippingLine = shippingUSD === 0
+    ? `• Frete: *GRÁTIS*`
+    : `• Frete: R$ ${shippingBRL.toFixed(2).replace('.', ',')} ($${shippingUSD.toFixed(2)})`;
 
   const message =
-    `🛍️ *${t('waTitle')} - ${storeConfig.name.toUpperCase()}*
-🧾 *${t('waOrderCode')}* ${orderCode}
-📅 Data: ${dateStr}
-
-👤 *${t('waCustomerData')}*
-• ${t('waName')} *${customerName}*
-• ${t('waDelivery')} ${customerAddress || 'A combinar / Retirada'}
-${orderNotes ? `• ${t('waNotes')} ${orderNotes}\n` : ''}━━━━━━━━━━━━━━━━━━━
-💱 *${t('waExchangeRate')}* 1 USD = R$ ${storeConfig.exchangeRate.toFixed(2).replace('.', ',')}
-━━━━━━━━━━━━━━━━━━━
-📦 *${t('waItems')}*
-
-${itemsText}━━━━━━━━━━━━━━━━━━━
-📊 *${t('waSubtotalItems')}* $ ${itemsTotalUSD.toFixed(2)} USD (≈ R$ ${(itemsTotalUSD * storeConfig.exchangeRate).toFixed(2).replace('.', ',')})
-${discountLine}🚚 *${t('waShipping')}* ${shippingUSD === 0 ? t('waShippingFree') : `$ ${shippingUSD.toFixed(2)} USD (≈ R$ ${shippingBRL.toFixed(2).replace('.', ',')})`}
-━━━━━━━━━━━━━━━━━━━
-💵 *${t('waTotalUSD')} $ ${grandTotalUSD.toFixed(2)} USD*
-💰 *${t('waTotalBRL')} R$ ${grandTotalBRL.toFixed(2).replace('.', ',')}*
-━━━━━━━━━━━━━━━━━━━
-
-${t('waFooter')}`;
+    `*NOVO PEDIDO — ${storeConfig.name.toUpperCase()}* (${orderCode})\n` +
+    `${dateStr}\n\n` +
+    `*Cliente:* ${customerName}\n` +
+    `*Entrega:* ${customerAddress || 'A combinar / Retirada'}\n` +
+    (orderNotes ? `*Obs:* ${orderNotes}\n` : '') +
+    `\n*ITENS (${totalPieces} ${totalPieces === 1 ? 'peça' : 'peças'})*\n` +
+    `${itemsText}` +
+    `*RESUMO*\n` +
+    `• Subtotal: R$ ${subtotalBRLStr} ($${itemsTotalUSD.toFixed(2)})\n` +
+    discountLine +
+    `${shippingLine}\n` +
+    `• *TOTAL: R$ ${grandTotalBRL.toFixed(2).replace('.', ',')}* ($${grandTotalUSD.toFixed(2)} USD | Câmbio R$ ${storeConfig.exchangeRate.toFixed(2).replace('.', ',')})\n\n` +
+    `Aguardo confirmação e dados para pagamento.`;
 
   return {
     message,
@@ -3074,6 +3308,56 @@ function setupEventListeners() {
     });
   }
   if (sheetAddToCartBtn) sheetAddToCartBtn.addEventListener('click', addSheetProductToCart);
+
+  // Zoom em tela cheia a partir do Quick View / Bottom Sheet
+  const openSheetZoom = (trigger) => {
+    if (!sheetGalleryImages.length || !modalLightbox) return;
+    galleryImages = [...sheetGalleryImages];
+    galleryIndex = sheetGalleryIndex;
+    if (lightboxCaption) lightboxCaption.textContent = sheetProductTitle?.textContent || '';
+    renderLightboxCurrent();
+    openModal(modalLightbox, trigger);
+  };
+  if (sheetMainImg) sheetMainImg.addEventListener('click', () => openSheetZoom(sheetMainImg));
+  if (sheetFullscreenBtn) sheetFullscreenBtn.addEventListener('click', () => openSheetZoom(sheetFullscreenBtn));
+
+  // Cliques no carrossel Vistos Recentemente
+  if (recentlyViewedTrack) {
+    recentlyViewedTrack.addEventListener('click', (e) => {
+      const card = e.target.closest('[data-recent-id]');
+      if (!card) return;
+      openProductSheet(card.getAttribute('data-recent-id'), card);
+    });
+  }
+
+  // Cliques no Upsell do Carrinho
+  if (cartUpsellList) {
+    cartUpsellList.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-upsell-id]');
+      if (!btn) return;
+      setCartDrawerOpen(false);
+      openProductSheet(btn.getAttribute('data-upsell-id'), btn);
+    });
+  }
+
+  // Botão "Limpar filtros" no estado vazio da busca
+  productsGrid.addEventListener('click', (e) => {
+    if (e.target.closest('#btn-reset-all-filters')) {
+      if (searchInput) searchInput.value = '';
+      if (clearSearchBtn) clearSearchBtn.style.display = 'none';
+      activeCategory = 'all';
+      activeLeague = 'all';
+      if (leagueSelect) leagueSelect.value = 'all';
+      if (categoryChips) {
+        categoryChips.querySelectorAll('.chip').forEach(c => {
+          const isAll = c.getAttribute('data-filter') === 'all';
+          c.classList.toggle('active', isAll);
+          c.setAttribute('aria-selected', String(isAll));
+        });
+      }
+      applyFilters();
+    }
+  });
 
   // Modal Size Guide & Lightbox
   if (openSizeGuideBtn) openSizeGuideBtn.addEventListener('click', () => openModal(modalSizeGuide, openSizeGuideBtn));

@@ -86,6 +86,7 @@
         <button type="button" class="nav-item" data-section="prices"><i class="fa-solid fa-tags" aria-hidden="true"></i> Preços &amp; Frete</button>
         <button type="button" class="nav-item" data-section="coupons"><i class="fa-solid fa-ticket" aria-hidden="true"></i> Cupons &amp; Lucro</button>
         <button type="button" class="nav-item" data-section="catalog"><i class="fa-solid fa-shirt" aria-hidden="true"></i> Vitrine &amp; Catálogo</button>
+        <button type="button" class="nav-item" data-section="reviews"><i class="fa-solid fa-star" aria-hidden="true"></i> Avaliações</button>
         <button type="button" class="nav-item" data-section="orders"><i class="fa-solid fa-receipt" aria-hidden="true"></i> Pedidos</button>
         <button type="button" class="nav-item" data-section="publish"><i class="fa-solid fa-cloud-arrow-up" aria-hidden="true"></i> Publicar &amp; Sistema</button>
       </nav>
@@ -329,6 +330,45 @@
               </select>
             </div>
             <div id="catalog-list" class="catalog-admin-list"></div>
+          </div>
+        </section>
+
+        <!-- 5.5 AVALIAÇÕES / PROVA SOCIAL -->
+        <section class="panel-section" id="section-reviews">
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-head">
+                <h3><i class="fa-solid fa-star" aria-hidden="true"></i> Avaliações &amp; Entregas Reais</h3>
+              </div>
+              <div id="admin-reviews-list" class="compact-list"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <h3><i class="fa-solid fa-plus" aria-hidden="true"></i> Adicionar Avaliação</h3>
+              </div>
+              <div class="form-grid-2">
+                <div class="field"><label for="rev-name">Nome do Cliente</label><input type="text" id="rev-name" placeholder="Ex: João P." maxlength="40"></div>
+                <div class="field"><label for="rev-city">Cidade / UF</label><input type="text" id="rev-city" placeholder="Ex: Bauru/SP" maxlength="40"></div>
+              </div>
+              <div class="field" style="margin-top:10px;">
+                <label for="rev-text">Depoimento</label>
+                <input type="text" id="rev-text" placeholder="Ex: Camisa chegou perfeita, tecido top!" maxlength="220">
+              </div>
+              <div class="form-grid-2" style="margin-top:10px;">
+                <div class="field">
+                  <label for="rev-rating">Estrelas</label>
+                  <select id="rev-rating">
+                    <option value="5">5 estrelas (★★★★★)</option>
+                    <option value="4">4 estrelas (★★★★☆)</option>
+                  </select>
+                </div>
+                <div class="field"><label for="rev-photo">URL da Foto Real (opcional)</label><input type="url" id="rev-photo" placeholder="https://..."></div>
+              </div>
+              <button type="button" id="btn-add-review" class="btn btn-primary btn-sm" style="margin-top:12px;">
+                <i class="fa-solid fa-plus" aria-hidden="true"></i> Incluir Avaliação
+              </button>
+            </div>
           </div>
         </section>
 

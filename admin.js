@@ -27,6 +27,7 @@ const SECTION_TITLES = {
   prices: 'Preços & Frete',
   coupons: 'Cupons & Lucro',
   catalog: 'Vitrine & Catálogo',
+  reviews: 'Avaliações & Prova Social',
   orders: 'Pedidos',
   publish: 'Publicar & Sistema'
 };
@@ -345,6 +346,7 @@ function populateAllFields() {
   document.getElementById('sim-cost').value = Number(storeConfig.costUsd?.fan ?? 6).toFixed(2);
 
   renderCouponsList();
+  renderReviewsAdmin();
   updateProfitSimulator();
   updateKpis();
 }
@@ -458,6 +460,26 @@ function renderCouponsList() {
         <button type="button" class="btn btn-secondary btn-sm btn-toggle-coupon" data-idx="${idx}">${c.active ? 'Ativo' : 'Pausado'}</button>
         <button type="button" class="btn btn-ghost-danger btn-sm btn-del-coupon" data-idx="${idx}" aria-label="Excluir"><i class="fa-solid fa-trash-can"></i></button>
       </div>
+    </div>
+  `).join('');
+}
+
+function renderReviewsAdmin() {
+  const wrap = document.getElementById('admin-reviews-list');
+  if (!wrap) return;
+  const list = storeConfig.reviews || [];
+  if (list.length === 0) {
+    wrap.innerHTML = '<p class="muted">Nenhuma avaliação cadastrada.</p>';
+    return;
+  }
+  wrap.innerHTML = list.map((r, idx) => `
+    <div class="list-row">
+      <div style="min-width:0; flex:1;">
+        <strong>${escapeHtml(r.name)}</strong> <span class="muted">• ${escapeHtml(r.city || '')} (${'★'.repeat(r.rating || 5)})</span>
+        <div class="muted" style="margin-top:2px;">${escapeHtml(r.text)}</div>
+        ${r.photoUrl ? `<div style="font-size:11px; color:var(--primary); margin-top:2px;">📷 Com foto real</div>` : ''}
+      </div>
+      <button type="button" class="btn btn-ghost-danger btn-sm btn-del-review" data-idx="${idx}" aria-label="Excluir"><i class="fa-solid fa-trash-can"></i></button>
     </div>
   `).join('');
 }
@@ -697,12 +719,43 @@ document.addEventListener('DOMContentLoaded', () => {
   if (sidebarBackdrop) sidebarBackdrop.addEventListener('click', () => setSidebarOpen(false));
 
   if (logoutBtn) {
-    logoutBtn.addEventListener('click', () => {
+    logoutBtn.addEventListener('click', async () => {
+      try { await fetch('/api/auth', { method: 'DELETE' }); } catch {}
       clearSession();
       showLogin();
       showToast('Você saiu do Painel Admin.');
     });
   }
+
+  document.getElementById('admin-reviews-list')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('.btn-del-review');
+    if (!btn) return;
+    const idx = parseInt(btn.getAttribute('data-idx'), 10);
+    if (Array.isArray(storeConfig.reviews)) {
+      storeConfig.reviews.splice(idx, 1);
+      renderReviewsAdmin();
+    }
+  });
+
+  document.getElementById('btn-add-review')?.addEventListener('click', () => {
+    const name = (document.getElementById('rev-name')?.value || '').trim();
+    const city = (document.getElementById('rev-city')?.value || '').trim();
+    const text = (document.getElementById('rev-text')?.value || '').trim();
+    const rating = Math.max(1, Math.min(5, parseInt(document.getElementById('rev-rating')?.value || '5', 10) || 5));
+    const photoUrl = (document.getElementById('rev-photo')?.value || '').trim();
+    if (!name || !text) {
+      showToast('Informe pelo menos o nome e o depoimento.');
+      return;
+    }
+    storeConfig.reviews = storeConfig.reviews || [];
+    storeConfig.reviews.unshift({ name, city, text, rating, photoUrl });
+    document.getElementById('rev-name').value = '';
+    document.getElementById('rev-city').value = '';
+    document.getElementById('rev-text').value = '';
+    document.getElementById('rev-photo').value = '';
+    renderReviewsAdmin();
+    showToast('Avaliação adicionada! Clique em Publicar na Nuvem para salvar.');
+  });
 
   document.getElementById('btn-fetch-rate')?.addEventListener('click', () => loadLiveRate(true));
   document.getElementById('cfg-rate')?.addEventListener('input', () => {

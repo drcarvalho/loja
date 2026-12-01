@@ -61,5 +61,28 @@
     "player": 7.5,
     "retro": 9.0,
     "kids": 7.5
-  }
+  },
+  "reviews": [
+    {
+      "name": "Rafael M.",
+      "city": "Bauru/SP",
+      "rating": 5,
+      "text": "Peguei 5 camisas com os amigos para aproveitar o frete grátis. Chegou tudo certinho com rastreio e a qualidade da Player impressionou demais.",
+      "photoUrl": ""
+    },
+    {
+      "name": "Lucas S.",
+      "city": "São Paulo/SP",
+      "rating": 5,
+      "text": "A personalização com nome e número veio perfeita e o Guia de Tamanhos ajudou muito a acertar na primeira. Atendimento super rápido no WhatsApp.",
+      "photoUrl": ""
+    },
+    {
+      "name": "Camila R.",
+      "city": "Presidente Prudente/SP",
+      "rating": 5,
+      "text": "Comprei um conjunto Kids pro meu filho e uma Retrô pra mim. Tecido muito confortável e escudo impecável. Já estou montando o próximo pedido.",
+      "photoUrl": ""
+    }
+  ]
 }

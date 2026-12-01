@@ -4399,3 +4399,207 @@ body {
     display: none;
   }
 }
+
+/* ============================================================================
+   v9 — Conversão, Vistos Recentemente, Economia/Upsell, Zoom & Microinterações
+   ============================================================================ */
+
+.recently-viewed-section {
+  margin-top: 28px;
+}
+
+.recently-viewed-section[hidden] {
+  display: none !important;
+}
+
+/* Badge Pulse ao adicionar no carrinho */
+@keyframes cartBadgePulse {
+  0% { transform: scale(1); }
+  45% { transform: scale(1.32); }
+  100% { transform: scale(1); }
+}
+
+.badge-pulse {
+  animation: cartBadgePulse 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Economia no Carrinho */
+.cart-savings-banner {
+  margin: 8px 0;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  color: #065f46;
+  font-size: 12.5px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cart-savings-banner[hidden] {
+  display: none !important;
+}
+
+/* Upsell Inteligente no Drawer */
+.cart-upsell-box {
+  margin: 10px 0 14px;
+  padding: 12px;
+  border-radius: 12px;
+  background: #f8fafc;
+  border: 1px dashed #cbd5e1;
+}
+
+.cart-upsell-box[hidden] {
+  display: none !important;
+}
+
+.cart-upsell-head {
+  font-size: 12px;
+  font-weight: 800;
+  color: #065f46;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.cart-upsell-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.upsell-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px;
+  border-radius: 8px;
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+}
+
+.upsell-item img {
+  width: 38px;
+  height: 38px;
+  border-radius: 6px;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.upsell-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.upsell-title {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #111827;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.upsell-price {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--primary-dark);
+}
+
+.btn-upsell-open {
+  padding: 5px 9px;
+  border: none;
+  border-radius: 6px;
+  background: #111827;
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.btn-upsell-open:hover {
+  background: var(--primary-dark);
+}
+
+/* Estado Vazio Acionável na Busca */
+.empty-search-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.btn-empty-reset {
+  padding: 10px 16px;
+  border: 1px solid #d1d5db;
+  border-radius: 10px;
+  background: #ffffff;
+  color: #111827;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.btn-empty-wa {
+  padding: 10px 16px;
+  border: none;
+  border-radius: 10px;
+  background: var(--whatsapp);
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  text-decoration: none;
+}
+
+.btn-empty-wa:hover {
+  background: var(--whatsapp-hover);
+}
+
+/* Botão Zoom Tela Cheia no Quick View */
+.sheet-zoom-btn {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 34px;
+  height: 34px;
+  border: none;
+  border-radius: 50%;
+  background: rgba(15, 23, 42, 0.65);
+  color: #ffffff;
+  font-size: 13px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 2;
+}
+
+.sheet-zoom-btn:hover {
+  background: rgba(15, 23, 42, 0.9);
+}
+
+#sheet-main-img {
+  cursor: zoom-in;
+}
+
+/* Foto real opcional nas avaliações */
+.review-photo {
+  width: 100%;
+  height: 150px;
+  object-fit: cover;
+  border-radius: 8px;
+  margin-bottom: 4px;
+  background: #f1f5f9;
+}

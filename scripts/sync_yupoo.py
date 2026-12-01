@@ -167,6 +167,10 @@ def main() -> int:
     with open(PRODUCTS_PATH, "w", encoding="utf-8") as f:
         json.dump(merged, f, ensure_ascii=False, separators=(",", ":"))
 
+    featured_path = os.path.join(ROOT_DIR, "featured-catalog.json")
+    with open(featured_path, "w", encoding="utf-8") as f:
+        json.dump(merged[:48], f, ensure_ascii=False, separators=(",", ":"))
+
     print(f"[sync] {len(new_items)} novos itens adicionados. Total: {len(merged)}")
     return 0
 

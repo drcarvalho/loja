@@ -3,17 +3,27 @@ import {
   safeEqual,
   signSessionToken,
   verifySessionToken,
-  extractBearerToken
+  extractAuthToken,
+  buildSessionCookie,
+  getClientIp,
+  checkLoginRateLimit,
+  recordFailedLogin,
+  clearFailedLogin
 } from './_auth.js';
 
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
   res.setHeader('Cache-Control', 'no-store');
 
   if (req.method === 'OPTIONS') {
     return res.status(204).end();
+  }
+
+  if (req.method === 'DELETE') {
+    res.setHeader('Set-Cookie', buildSessionCookie('', 0));
+    return res.status(200).json({ ok: true });
   }
 
   const creds = getAdminCredentials();
@@ -22,7 +32,7 @@ export default async function handler(req, res) {
     if (!creds.configured) {
       return res.status(200).json({ authenticated: false, configured: false });
     }
-    const token = extractBearerToken(req);
+    const token = extractAuthToken(req);
     const session = verifySessionToken(token);
     if (!session) {
       return res.status(200).json({ authenticated: false, configured: true });
@@ -39,6 +49,15 @@ export default async function handler(req, res) {
     if (!creds.configured) {
       return res.status(503).json({
         error: 'Configure ADMIN_USER e ADMIN_PASSWORD nas Environment Variables da Vercel para ativar o login do Painel Admin.'
+      });
+    }
+
+    const ip = getClientIp(req);
+    const rl = await checkLoginRateLimit(ip);
+    if (rl.blocked) {
+      res.setHeader('Retry-After', String(rl.retryAfter));
+      return res.status(429).json({
+        error: `Muitas tentativas inválidas. Aguarde ${Math.ceil(rl.retryAfter / 60)} minutos e tente novamente.`
       });
     }
 
@@ -62,10 +81,14 @@ export default async function handler(req, res) {
     const passOk = safeEqual(password, creds.password);
 
     if (!userOk || !passOk) {
+      await recordFailedLogin(ip);
       return res.status(401).json({ error: 'Usuário ou senha incorretos.' });
     }
 
+    await clearFailedLogin(ip);
     const token = signSessionToken(creds.user);
+    res.setHeader('Set-Cookie', buildSessionCookie(token));
+
     return res.status(200).json({
       ok: true,
       token,
@@ -74,6 +97,6 @@ export default async function handler(req, res) {
     });
   }
 
-  res.setHeader('Allow', 'GET, POST, OPTIONS');
+  res.setHeader('Allow', 'GET, POST, DELETE, OPTIONS');
   return res.status(405).json({ error: 'Method Not Allowed' });
 }

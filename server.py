@@ -303,7 +303,7 @@ class StoreRequestHandler(http.server.SimpleHTTPRequestHandler):
         try:
             self.send_response(204)
             self.send_header("Access-Control-Allow-Origin", "*")
-            self.send_header("Access-Control-Allow-Methods", "GET, POST, HEAD, OPTIONS")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE, HEAD, OPTIONS")
             self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
             self.end_headers()
         except (BrokenPipeError, ConnectionResetError):
@@ -360,6 +360,17 @@ class StoreRequestHandler(http.server.SimpleHTTPRequestHandler):
                 self.send_json(200, {"images": imgs}, send_body=not is_head)
             except Exception:
                 self.send_json(502, {"error": "Failed to fetch album gallery"}, send_body=not is_head)
+            return
+
+        if parsed.path.startswith("/p/"):
+            prod_id = parsed.path[3:].strip("/")
+            target = f"/?produto={urllib.parse.quote(prod_id)}" if prod_id else "/"
+            try:
+                self.send_response(302)
+                self.send_header("Location", target)
+                self.end_headers()
+            except (BrokenPipeError, ConnectionResetError):
+                pass
             return
 
         if parsed.path in ("/admin", "/admin/"):
@@ -625,6 +636,13 @@ class StoreRequestHandler(http.server.SimpleHTTPRequestHandler):
 
     def do_HEAD(self):
         self._handle_request(is_head=True)
+
+    def do_DELETE(self):
+        parsed = urllib.parse.urlparse(self.path)
+        if parsed.path == "/api/auth":
+            self.send_json(200, {"ok": True})
+            return
+        self.send_json(404, {"error": "Not found"})
 
     def do_POST(self):
         parsed = urllib.parse.urlparse(self.path)
