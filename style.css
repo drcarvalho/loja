@@ -4237,3 +4237,165 @@ body {
     gap: 4px;
   }
 }
+
+/* ============================================================================
+   UI/UX Boutique Clean v8 — Fotos 100% Limpas, Hero Light Editorial & Toolbar
+   ============================================================================ */
+
+/* Hero Minimalista Light Editorial (respiro visual, foco total nas camisas) */
+.hero-banner {
+  padding: 18px 0 8px;
+}
+
+.banner-card.clean-hero {
+  background: #ffffff;
+  color: #111827;
+  padding: 24px 28px;
+  border-radius: 16px;
+  border: 1px solid #e5e7eb;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+}
+
+.banner-card.clean-hero .banner-badge {
+  background: #ecfdf5;
+  border: 1px solid #d1fae5;
+  color: #065f46;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  text-transform: uppercase;
+  padding: 4px 10px;
+  margin-bottom: 10px;
+}
+
+.banner-card.clean-hero .badge-dot {
+  background: #10b981;
+}
+
+.banner-card.clean-hero h2 {
+  color: #0f172a;
+  font-size: 28px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  margin-bottom: 6px;
+}
+
+.banner-card.clean-hero p {
+  color: #6b7280;
+  font-size: 14.5px;
+  margin-bottom: 14px;
+}
+
+.banner-card.clean-hero .hero-highlights {
+  color: #374151;
+  font-size: 12.5px;
+  padding-top: 12px;
+  border-top: 1px solid #f3f4f6;
+}
+
+.banner-card.clean-hero .hero-highlights i {
+  color: #059669;
+}
+
+.banner-card.clean-hero .hero-sep {
+  color: #d1d5db;
+}
+
+/* Destaques mais limpos */
+.featured-section {
+  margin-top: 12px;
+}
+
+.featured-header h3 {
+  font-size: 15px;
+  letter-spacing: -0.02em;
+}
+
+.featured-card {
+  border-radius: 14px;
+  border-color: #eceef2;
+}
+
+.featured-card img {
+  background: #f5f6f8;
+}
+
+/* Cards de Produto: Foto 100% Pura + Metadados Limpos */
+.card-type-kicker {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  color: #9ca3af;
+  line-height: 1;
+}
+
+.clean-card-footer {
+  margin-top: auto;
+  padding-top: 6px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.clean-card-footer .btn-open-product-sheet.clean-card-cta {
+  flex: 1;
+  margin-top: 0;
+  padding: 9px 12px;
+  border-radius: 9px;
+}
+
+.card-inline-icon {
+  width: 36px;
+  height: 36px;
+  border: 1px solid #e5e7eb;
+  border-radius: 9px;
+  background: #ffffff;
+  color: #6b7280;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13.5px;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: all 0.15s ease;
+}
+
+.card-inline-icon:hover {
+  border-color: #111827;
+  color: #111827;
+  background: #f9fafb;
+}
+
+.card-inline-icon.btn-favorite.is-fav {
+  color: #e11d48;
+  border-color: #fecdd3;
+  background: #fff1f2;
+}
+
+@media (max-width: 640px) {
+  .banner-card.clean-hero {
+    padding: 16px !important;
+    border-radius: 14px;
+  }
+
+  .banner-card.clean-hero h2 {
+    font-size: 19px !important;
+  }
+
+  .card-inline-icon {
+    width: 34px;
+    height: 34px;
+    font-size: 13px;
+  }
+
+  .clean-card-footer .btn-open-product-sheet.clean-card-cta {
+    padding: 8px 8px;
+    font-size: 12px;
+  }
+
+  /* No celular esconde o botão compartilhar inline do card (fica no header do produto/sheet) para dar mais espaço ao botão principal */
+  .clean-card-footer .btn-share-product {
+    display: none;
+  }
+}

@@ -223,6 +223,7 @@ const searchSuggestions = document.getElementById('search-suggestions');
 const popularSearches = document.getElementById('popular-searches');
 const categoryChips = document.getElementById('category-chips');
 const leagueChips = document.getElementById('league-chips');
+const leagueSelect = document.getElementById('league-select');
 const favCountBadge = document.getElementById('fav-count-badge');
 const deeplinkBanner = document.getElementById('deeplink-banner');
 const btnClearDeeplink = document.getElementById('btn-clear-deeplink');
@@ -1835,16 +1836,6 @@ function renderProducts() {
 
     card.innerHTML = `
       <div class="product-image-container clean-card-media">
-        <span class="card-type-pill">${escapeHtml(shortTypeBadge)}</span>
-        <div class="card-floating-actions clean-card-actions">
-          <button type="button" class="card-action-icon btn-favorite ${isFav ? 'is-fav' : ''}" data-id="${escapeHtml(prodId)}" aria-pressed="${isFav}" aria-label="${escapeHtml(t('catFavorites'))}" title="${escapeHtml(t('catFavorites'))}">
-            <i class="${isFav ? 'fa-solid' : 'fa-regular'} fa-heart" aria-hidden="true"></i>
-          </button>
-          <button type="button" class="card-action-icon btn-share-product" data-id="${escapeHtml(prodId)}" aria-label="${escapeHtml(t('shareProduct'))}" title="${escapeHtml(t('shareProduct'))}">
-            <i class="fa-solid fa-share-nodes" aria-hidden="true"></i>
-          </button>
-          ${adminCardButtons}
-        </div>
         <img
           src="${escapeHtml(imgSrc)}"
           alt="${safeModel}"
@@ -1861,6 +1852,7 @@ function renderProducts() {
       </div>
 
       <div class="product-body clean-card-body">
+        <span class="card-type-kicker">${escapeHtml(shortTypeBadge)}</span>
         <h3 class="product-title clean-card-title" data-open-sheet="${escapeHtml(prodId)}" title="${safeModel}">${safeModel}</h3>
 
         <div class="clean-price-row">
@@ -1868,10 +1860,18 @@ function renderProducts() {
           <span class="clean-price-usd" id="card-price-usd-${escapeHtml(prodId)}">$${baseTypePriceUSD.toFixed(2)}</span>
         </div>
 
-        <button type="button" class="btn-open-product-sheet clean-card-cta" data-id="${escapeHtml(prodId)}">
-          <span>${escapeHtml(t('chooseOptions'))}</span>
-          <i class="fa-solid fa-arrow-right" aria-hidden="true"></i>
-        </button>
+        <div class="clean-card-footer">
+          <button type="button" class="btn-open-product-sheet clean-card-cta" data-id="${escapeHtml(prodId)}">
+            <span>${escapeHtml(t('chooseOptions'))}</span>
+          </button>
+          <button type="button" class="card-inline-icon btn-favorite ${isFav ? 'is-fav' : ''}" data-id="${escapeHtml(prodId)}" aria-pressed="${isFav}" aria-label="${escapeHtml(t('catFavorites'))}" title="${escapeHtml(t('catFavorites'))}">
+            <i class="${isFav ? 'fa-solid' : 'fa-regular'} fa-heart" aria-hidden="true"></i>
+          </button>
+          <button type="button" class="card-inline-icon btn-share-product" data-id="${escapeHtml(prodId)}" aria-label="${escapeHtml(t('shareProduct'))}" title="${escapeHtml(t('shareProduct'))}">
+            <i class="fa-solid fa-share-nodes" aria-hidden="true"></i>
+          </button>
+          ${adminCardButtons}
+        </div>
       </div>
     `;
 
@@ -2628,6 +2628,14 @@ function setupEventListeners() {
   }
 
   if (btnClearDeeplink) btnClearDeeplink.addEventListener('click', clearDeepLink);
+
+  if (leagueSelect) {
+    leagueSelect.addEventListener('change', () => {
+      if (deepLinkProductId) deepLinkProductId = null;
+      activeLeague = leagueSelect.value || 'all';
+      applyFilters();
+    });
+  }
 
   if (sortSelect) {
     sortSelect.addEventListener('change', () => {
